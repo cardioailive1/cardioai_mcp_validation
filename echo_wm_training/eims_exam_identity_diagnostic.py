@@ -32,6 +32,21 @@ _CLASSIFICATIONS = (
     "multiple_other_source_tests",
     "unknown_other_source",
 )
+# Clinically interpretable evidence groups, NOT approved exam identity.
+_CLINICAL_GROUPS = (
+    "potential_same_examination",
+    "evidence_of_separate_examinations",
+    "unresolved_examination_identity",
+)
+_CLINICAL_GROUP_BY_CLASSIFICATION = {
+    "shared_identifier_close_time_candidate": "potential_same_examination",
+    "shared_identifier_time_review": "potential_same_examination",
+    "conflicting_identifiers": "evidence_of_separate_examinations",
+    "distinct_identifier_evidence": "evidence_of_separate_examinations",
+    "insufficient_identity_evidence": "unresolved_examination_identity",
+    "multiple_other_source_tests": "unresolved_examination_identity",
+    "unknown_other_source": "unresolved_examination_identity",
+}
 _STUDY_ID = "CA-AGENTS-VAL-PHASE2"
 _TEST_COLUMNS = (
     "person_id", "index_date", "echo_test_fpk", "exam_datetime",
@@ -49,6 +64,10 @@ class EimsExamIdentityDiagnostics:
     private_volume_impact: pd.DataFrame = field(repr=False)
     safe_exam_summary: pd.DataFrame = field(repr=False)
     safe_volume_impact: pd.DataFrame = field(repr=False)
+    private_clinical_exam_summary: pd.DataFrame = field(repr=False)
+    private_clinical_volume_impact: pd.DataFrame = field(repr=False)
+    safe_clinical_exam_summary: pd.DataFrame = field(repr=False)
+    safe_clinical_volume_impact: pd.DataFrame = field(repr=False)
 
 
 def eims_other_source_identity_rows_sql(
@@ -183,6 +202,96 @@ def _suppress_comparison(
     return safe_exam, safe_volume
 
 
+def _screen_clinical_identity_groups(
+    cases: pd.DataFrame, *, small_cell: int,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Aggregate seven dispositions into three evidence groups (MCP only).
+
+    Release examination groups only when every group and its complement
+    passes the cell threshold. Independently release both metric-specific
+    impact tables only when group totals AND all within-group complements
+    are safe. This prevents subtraction of a tiny withheld subgroup from
+    its visible examination total. Small differences between LVEDV/LVESV
+    impacts are conservatively suppressed as well. Neither screen replaces
+    cumulative review of previous outputs.
+    """
+    if small_cell < 1:
+        raise ValueError("Invalid small-cell threshold")
+    required = {"classification"} | {
+        metric + "_withheld_missing" for metric in _VOLUME_NAMES
+    }
+    if not required.issubset(cases):
+        raise ValueError("Missing classified EIMS source cases or impact flags")
+    if any(not cases[col].isin([True, False]).all()
+           for col in required - {"classification"}):
+        raise ValueError("Invalid source-identity impact flags")
+    groups = cases["classification"].map(_CLINICAL_GROUP_BY_CLASSIFICATION)
+    if groups.isna().any():
+        raise ValueError("Unrecognized source-identity clinical group")
+    n = len(cases)
+    counts = groups.value_counts()
+    private_exam = pd.DataFrame([
+        {"clinical_group": group, "patient_days": int(counts.get(group, 0))}
+        for group in _CLINICAL_GROUPS
+    ])
+    if int(private_exam.patient_days.sum()) != n:
+        raise ValueError("Clinical identity groups do not partition review days")
+
+    private_volume_rows = []
+    for metric in _VOLUME_NAMES:
+        flagged = cases[metric + "_withheld_missing"].astype(bool)
+        impact_counts = groups.loc[flagged].value_counts()
+        for group in _CLINICAL_GROUPS:
+            value = int(impact_counts.get(group, 0))
+            if value > int(counts.get(group, 0)):
+                raise ValueError("Volume impact exceeds clinical identity group")
+            private_volume_rows.append({
+                "metric": metric, "clinical_group": group,
+                "patient_days": value,
+            })
+    private_volume = pd.DataFrame(private_volume_rows)
+
+    def safe_count(count: int, total: int) -> bool:
+        return (
+            (count == 0 or count >= small_cell)
+            and (total - count == 0 or total - count >= small_cell)
+        )
+
+    exam_safe = all(
+        safe_count(int(v), n) for v in private_exam.patient_days
+    )
+    volume_safe = exam_safe
+    for group in _CLINICAL_GROUPS:
+        total = int(counts.get(group, 0))
+        values = private_volume.loc[
+            private_volume.clinical_group.eq(group), "patient_days"
+        ].tolist()
+        if len(values) != len(_VOLUME_NAMES) or any(
+            not safe_count(int(value), total) for value in values
+        ):
+            volume_safe = False
+        # A difference between reported metric counts may reveal a small
+        # subset after cumulative disclosure or nested-measurement review.
+        if len(values) == 2 and 0 < abs(int(values[0]) - int(values[1])) < small_cell:
+            volume_safe = False
+
+    def safe_copy(private: pd.DataFrame, permitted: bool) -> pd.DataFrame:
+        out = private.copy()
+        out["patient_days"] = (
+            out.patient_days.astype(str) if permitted else "suppressed"
+        )
+        out["status"] = (
+            "DISCLOSURE_REVIEW_REQUIRED" if permitted else "SUPPRESSED"
+        )
+        return out
+
+    return (
+        private_exam, private_volume,
+        safe_copy(private_exam, exam_safe),
+        safe_copy(private_volume, volume_safe),
+    )
+
+
 def diagnose_eims_exam_identity(
     baseline: pd.DataFrame,
     candidates: pd.DataFrame,
@@ -310,6 +419,12 @@ def diagnose_eims_exam_identity(
         private_exam, private_volume,
         denominator=review_n, small_cell=small_cell,
     )
+    (
+        private_clinical_exam, private_clinical_volume,
+        safe_clinical_exam, safe_clinical_volume,
+    ) = _screen_clinical_identity_groups(
+        private_cases, small_cell=small_cell,
+    )
     return EimsExamIdentityDiagnostics(
         private_cases=private_cases,
         private_pairs=private_pairs,
@@ -317,6 +432,10 @@ def diagnose_eims_exam_identity(
         private_volume_impact=private_volume,
         safe_exam_summary=safe_exam,
         safe_volume_impact=safe_volume,
+        private_clinical_exam_summary=private_clinical_exam,
+        private_clinical_volume_impact=private_clinical_volume,
+        safe_clinical_exam_summary=safe_clinical_exam,
+        safe_clinical_volume_impact=safe_clinical_volume,
     )
 
 
