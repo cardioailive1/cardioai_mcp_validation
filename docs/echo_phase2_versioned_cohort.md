@@ -333,6 +333,62 @@ python -m pytest -q tests/test_eims_provisional_crosswalk.py
 
 **No cohort table is created or modified**, including `echo_analytic`, any versioned cohort, or the validation reference. Signed clinical decisions and EIMS-to-DICOM image identity remain gating requirements.
 
+## Mayo clinical review decision packet (in-memory, not released)
+
+The Mayo-facing unsigned review brief is at
+`docs/echo_phase2_mayo_clinical_review_brief.md`. It contains the
+decision request, the timestamp identity hypothesis and caveats,
+the requested clinical/source data confirmations, and sign-off gates.
+Patient-level evidence and unapproved numeric summaries are **not**
+embedded in that repository document.
+
+Inside the restricted Mayo MCP session, reuse an existing `crosswalk`
+from `run_provisional_echo_crosswalk` to avoid another BigQuery extract:
+
+```python
+from echo_wm_training.eims_mayo_review_packet import (
+    prepare_mayo_echo_review_packet,
+)
+
+packet = prepare_mayo_echo_review_packet(crosswalk)
+print(packet.release_status)
+```
+
+Or, from a fresh session:
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.eims_mayo_review_packet import (
+    run_mayo_echo_review_packet,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+packet = run_mayo_echo_review_packet(eng, study)
+print(packet.release_status)
+```
+
+`packet.decision_brief_draft` is a **static, unsigned draft** with no
+patient-level values or extracted counts. `packet.private_adjudication_queue`
+contains patient/index-day and source FPK evidence, TTE descriptions, recorded
+times, screen dispositions and **booleans** for missing-value opportunities.
+All clinical dispositions, reviewer, accepted study, date and rationale
+fields start blank. The queue is intended for **authorized review inside MCP**;
+do not print, screenshot, commit or export it to an uncontrolled destination.
+`packet.private_dispositions` and `packet.private_volume_impact` contain
+exact small-cell-sensitive internal counts. `packet.safe_candidate_summary`
+and `packet.safe_completeness` are copied from the locally disclosure-screened
+what-if report, but are **not approved for outside release** and require
+primary, complementary and cumulative Mayo disclosure review.
+
+Do not use the conservative versioned cohort save API to write the
+provisional cross-source overlay. It is not covered by that approval gate.
+
+```bash
+python -m pytest -q tests/test_eims_mayo_review_packet.py
+```
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
@@ -371,7 +427,7 @@ The version is **not** an adjudicated or locked reference standard. EIMS-to-DICO
 ## Tests
 
 ```bash
-python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py tests/test_eims_timestamp_consistency.py tests/test_eims_provisional_crosswalk.py
+python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py tests/test_eims_timestamp_consistency.py tests/test_eims_provisional_crosswalk.py tests/test_eims_mayo_review_packet.py
 ```
 
 These synthetic tests cover source conflicts, preservation of all existing data, small-cell suppression, expected cohort size, create-only behavior, stale-source rejection, and failure without approval.
