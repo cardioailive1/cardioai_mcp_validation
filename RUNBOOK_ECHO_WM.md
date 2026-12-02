@@ -2693,3 +2693,34 @@ The EIMS source selection remains an in-memory candidate
 implementation pending source-exam, method-tier and next-stage
 approval. Do not reuse this briefing as an authorization to
 rebuild or unlock the held-out validation cohort.
+
+
+### 2026-12-02 clinical-lead reply: wall-motion reference gate is next
+
+Sampson clarified that the 95% completeness number is a **secondary
+endpoint**, not a gate on the EF primary analysis; proposed field
+exceptions and EIMS decisions still need clinical-lead sign-off.
+See docs/ECHO_COMPLETENESS_DECISION_BRIEF_2026-11-24.md for
+the exact element/endpoint classification and approval path.
+
+**Important:** echo_wm.enabled is still false in
+config/modality_tables.yaml. The saved analytic ref_* columns may
+therefore be unpopulated even if separate source references exist.
+Further, echo_wm_training.mcp_echo.reference_table builds labels from
+reports on study_uid/person/date, **not EIMS ECHO_TEST_FPK**. Presence
+in that source table is NOT proof of a clinically validated or
+DICOM-matched reference.
+
+Before attempting any cohort update, use the **read-only**
+echo_wm_training.wall_motion_gate_readiness script and synthetic
+tests; invocation, privacy limits and interpretation are in the
+decision brief. If existing references are adequate and clinically
+validated, obtain source-FPK-to-imaging exam linkage and
+positive/negative label counts for power planning. Note that
+scripts/sample_size_report.py currently does NOT calculate power
+for wall-motion endpoints and no Phase 1 true-performance
+assumptions are provided for those endpoints.
+
+Do not enable echo_wm, change required/optional flags, rebuild
+echo_analytic, score, or claim a reference gate passed before the
+signed decision and validated examination linkage.
