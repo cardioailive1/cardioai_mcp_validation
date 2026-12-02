@@ -133,6 +133,48 @@ def test_identity_requires_actual_identifier_not_near_timestamp():
     assert row.classification == "distinct_identifier_evidence"
 
 
+@pytest.mark.parametrize("missing_id", [None, pd.NA, float("nan"), ""])
+def test_both_missing_identifiers_are_not_distinct_evidence(missing_id):
+    base, candidates, ttes = _fixtures()
+    # The pair's timestamps differ by just 10 seconds; no identifier
+    # evidence exists, regardless of how pandas represents nulls.
+    mask = ttes.person_id.eq(5)
+    ttes.loc[mask, "accession_number"] = missing_id
+    ttes.loc[mask, "order_proc_id"] = missing_id
+    result = diagnose_eims_exam_identity(
+        base, candidates, ttes, small_cell=1,
+    )
+    classification = result.private_cases.set_index("person_id").loc[
+        5, "classification"
+    ]
+    assert classification == "insufficient_identity_evidence"
+    pair = result.private_pairs.loc[
+        result.private_pairs.person_id.eq(5)
+    ].iloc[0]
+    assert not bool(pair.shared_accession)
+    assert not bool(pair.shared_order)
+    assert not bool(pair.different_accession)
+    assert not bool(pair.different_order)
+
+
+def test_one_sided_missing_identifiers_are_not_distinct_evidence():
+    base, candidates, ttes = _fixtures()
+    # One side has identifying data; the other does not. This does not
+    # prove either a match or a difference.
+    mask = ttes.person_id.eq(5)
+    ttes.loc[mask & ttes.echo_test_fpk.eq("E5"), "accession_number"] = "A5"
+    ttes.loc[mask & ttes.echo_test_fpk.eq("E5"), "order_proc_id"] = "O5"
+    result = diagnose_eims_exam_identity(
+        base, candidates, ttes, small_cell=1,
+    )
+    pair = result.private_pairs.loc[
+        result.private_pairs.person_id.eq(5)
+    ].iloc[0]
+    assert pair.comparison == "insufficient_identity_evidence"
+    assert not bool(pair.different_accession)
+    assert not bool(pair.different_order)
+
+
 def test_duplicate_exact_rows_are_ignored_and_order_independent():
     base, candidates, ttes = _fixtures()
     first = diagnose_eims_exam_identity(base, candidates, ttes, small_cell=1)
