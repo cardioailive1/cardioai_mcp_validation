@@ -210,6 +210,66 @@ Run synthetic regression coverage:
 python -m pytest -q tests/test_eims_timing_encounter_diagnostic.py
 ```
 
+## Signed timestamp and source consistency review (read-only)
+
+This focused follow-on uses the *existing* timing/encounter diagnostic, including its private EIMS-versus-other-source pairs. No new SQL join or cohort table write is introduced. The motivating observation is a high proportion of one-to-one TTE records with close performed timestamps despite different cross-source identifiers. This is **not evidence sufficient to confirm a shared physical examination**; the fields may be administrative or rounded.
+
+After pulling `validation/echo-wm-mcp`, run inside Mayo MCP:
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.eims_timestamp_consistency import (
+    run_eims_timestamp_consistency,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+consistency = run_eims_timestamp_consistency(eng, study)
+
+# This simple binary aggregate passes a local primary/complementary
+# small-cell screen only; cumulative Mayo disclosure approval is still required.
+print(consistency.safe_proximity.to_string(index=False))
+```
+
+To avoid another BigQuery extraction when `timing` is still available in your Python session:
+
+```python
+from echo_wm_training.eims_timestamp_consistency import (
+    diagnose_eims_timestamp_consistency,
+)
+consistency = diagnose_eims_timestamp_consistency(
+    timing, small_cell=int(study.get("small_cell", 11))
+)
+```
+
+Keep the following *private*, exact-count and row-level information **inside the Mayo workspace** for an authorized investigator; do not print or screenshot it into ChatGPT:
+
+```python
+cross_source_rows = consistency.private_pairs
+signed_offset_counts = consistency.private_signed_offsets
+minute_boundary_counts = consistency.private_minute_boundaries
+description_agreement_counts = consistency.private_descriptions
+accession_relation_counts = consistency.private_accessions
+order_relation_counts = consistency.private_orders
+source_provenance_counts = consistency.private_source_provenance
+same_source_record_sequences = consistency.private_repeat_sequences
+same_source_transition_counts = consistency.private_repeat_gaps
+withheld_volume_by_offset = consistency.private_volume_by_orientation
+```
+
+**Interpretation:** `signed_other_minus_eims_seconds` is (other-source performed datetime − EIMS performed datetime). Positive means the other-source record is *later*; negative means it is *earlier*. The counts distinguish identical timestamps, offsets within ±60 seconds, 61 seconds–5 minutes, longer offsets and missing timestamps. `minute_boundary_pattern` records whether each timestamp falls exactly on a minute boundary; it **does not establish** that a system rounds or truncates timestamps. `description_agreement` uses case-insensitive whitespace-normalized text equality, not clinical procedure equivalence. Accession and order equality/difference are reported but are not assumed to share cross-system namespaces.
+
+Cross-source signed-offset categories include **only patient-days with one EIMS record and exactly one other-source record**; days with competing records remain excluded from these summaries and are preserved in the upstream private timing result. Same-source `private_repeat_gaps` counts **consecutive record transitions**, not patient-days or verified repeat acquisitions. Neither the timestamp offset nor matching descriptions can resolve whether this represents duplicate documentation, a repeat acquisition, or separate examinations.
+
+The `safe_proximity` binary summary reports one-to-one records within 60 seconds (including identical times) versus all others, with primary and complementary suppression. This local screen is **not authorization to release the counts** or combine them with earlier reports. For detailed clinical review, keep the data in MCP and ask Mayo to confirm the source timestamp meaning and source-to-examination crosswalk. The conservative overlay, validation thresholds, saved cohort, and imaging gates remain unchanged.
+
+Regression tests:
+
+```bash
+python -m pytest -q tests/test_eims_timestamp_consistency.py
+```
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
@@ -248,7 +308,7 @@ The version is **not** an adjudicated or locked reference standard. EIMS-to-DICO
 ## Tests
 
 ```bash
-python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py
+python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py tests/test_eims_timestamp_consistency.py
 ```
 
 These synthetic tests cover source conflicts, preservation of all existing data, small-cell suppression, expected cohort size, create-only behavior, stale-source rejection, and failure without approval.
