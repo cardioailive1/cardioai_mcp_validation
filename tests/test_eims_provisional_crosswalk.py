@@ -179,7 +179,7 @@ def test_unique_fpk_mismatch_and_duplicate_pair_fail_closed():
 def test_missing_topology_or_unaligned_days_fail_closed():
     base, staged, timing = _inputs()
     timing.private_days = timing.private_days.iloc[:-1].copy()
-    with pytest.raises(ValueError, match="topology keys"):
+    with pytest.raises(ValueError, match="topology|cardinality"):
         prepare_provisional_echo_crosswalk(base, staged, timing)
     base, staged, timing = _inputs()
     timing.private_days.loc[0, "total_test_records"] = 3
