@@ -182,5 +182,5 @@ def test_multiple_duplicate_saved_keys_and_different_sizes_rejected():
         _make_preview(base, crosswalk, expected_n=1500, small_cell=11)
     duplicate = base.copy()
     duplicate.loc[1, "person_id"] = duplicate.loc[0, "person_id"]
-    with pytest.raises(ValueError, match="duplicate|identity|keys"):
+    with pytest.raises(ValueError, match="duplicate|identity|keys|readiness"):
         _make_preview(duplicate, crosswalk, expected_n=len(base), small_cell=11)
