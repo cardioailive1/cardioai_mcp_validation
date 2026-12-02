@@ -146,7 +146,50 @@ def protect_eims_note_gap_counts(
     ])
 
 
-def run_eims_note_gap_audit(eng, study: dict) -> pd.DataFrame:
+
+def protect_eims_note_compact_counts(
+    raw: pd.DataFrame, *, small_cell: int = 11
+) -> pd.DataFrame:
+    """Publish only eligible single-EIMS-FPK note coverage.
+
+    Unlike the detailed report, do not release baseline-field
+    intersections or keyword-cue splits. Validate full aggregate
+    consistency without publishing any private counts and protect
+    the single-EIMS / note and overall cohort complements together.
+    Cumulative disclosure review remains necessary.
+    """
+    if small_cell < 1:
+        raise ValueError("small_cell must be positive")
+    # Reuse the full original internal validation, not the highly
+    # granular disclosure policy (which can suppress everything).
+    protect_eims_note_gap_counts(raw, small_cell=small_cell)
+    if raw.empty:
+        raise ValueError("Expected one EIMS note-gap aggregate row")
+    row = raw.iloc[0]
+    n = int(row["cohort_days"])
+    eligible = int(row["sole_eims_test_days"])
+    noted = int(row["sole_eims_with_note"])
+    if not (0 <= noted <= eligible <= n):
+        raise ValueError("Invalid EIMS note coverage nesting")
+    partitions = (
+        (eligible, n - eligible),
+        (noted, eligible - noted),
+        (noted, n - noted),
+    )
+    hide = any(0 < count < small_cell
+               for partition in partitions for count in partition)
+    cells = {
+        "cohort_days": n,
+        "unique_eims_fpk_with_echo_note": noted,
+        "other_or_without_unique_eims_note": n - noted,
+    }
+    return pd.DataFrame([
+        {"measure": k, "patient_days": "suppressed" if hide else str(v)}
+        for k, v in cells.items()
+    ])
+
+
+def run_eims_note_gap_audit(eng, study: dict, *, report_style: str = "detailed") -> pd.DataFrame:
     """Run source query inside MCP; return only suppressed aggregate counts."""
     sql = eims_note_gap_sql(
         study["modality"],
@@ -155,6 +198,10 @@ def run_eims_note_gap_audit(eng, study: dict) -> pd.DataFrame:
     raw = eng.client.query(
         eng.render(sql, {}), location=eng.location
     ).to_dataframe()
-    return protect_eims_note_gap_counts(
-        raw, small_cell=int(study.get("small_cell", 11))
+    if report_style not in ("detailed", "compact"):
+        raise ValueError("report_style must be detailed or compact")
+    protect = (
+        protect_eims_note_compact_counts if report_style == "compact"
+        else protect_eims_note_gap_counts
     )
+    return protect(raw, small_cell=int(study.get("small_cell", 11)))

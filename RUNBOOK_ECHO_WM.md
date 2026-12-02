@@ -2811,3 +2811,63 @@ is required. Positive/negative adjudicated reference denominators
 and endpoint-specific power remain unknown until clinical review
 and sign-off. If the underlying source is insufficient, obtain an
 approved physician-reading plan rather than reducing the hard gate.
+
+
+### 2026-12-02 detailed source audits suppressed: compact follow-up
+
+The latest read-only MCP run returned all \`suppressed\` values
+for both the EIMS source ECHO_NOTE report and the structured wall-motion
+coverage report. The **nonpatient dictionary** contained eight
+matching result types: five wall-motion score index (WMSI) names,
+including at-rest and stress-specific variants, and three regional
+wall-motion *timing* measurements. This is NOT evidence of
+independent clinically validated wall-motion, territory, or
+global-hypokinesis reference labels.
+
+Suppression was triggered by one or more tiny detailed
+categories/intersections; it does **not** signify zero coverage.
+Don't ask for unmasked detailed counts or export clinical rows.
+
+The code now supports **compact** reports that retain primary and
+complementary small-cell suppression but do not expose tiny cue
+intersections or detailed result-method categories. The new
+structured summary counts only plausible **numeric rest/generic
+WMSI (range 1–4)** attached to exactly one EIMS FPK, not
+peak-stress or last-stage stress measurements; WMSI is still not a
+categorical WMA or territory reference.
+
+After corporate merge + \`git pull --ff-only\`:
+
+\`\`\`bash
+python -m pytest -q \
+  tests/test_echo_eims_note_gap_audit.py \
+  tests/test_echo_eims_structured_wm_audit.py \
+  tests/test_echo_wall_motion_gate_readiness.py
+\`\`\`
+
+Fresh Mayo Cloud PC IPython:
+
+\`\`\`python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.eims_note_gap_audit import run_eims_note_gap_audit
+from echo_wm_training.eims_structured_wm_audit import run_eims_structured_wm_audit
+
+study = load_study()
+eng = make_engine("bigquery", study)
+
+notes = run_eims_note_gap_audit(eng, study, report_style="compact")
+_, wmsi = run_eims_structured_wm_audit(eng, study, report_style="compact")
+print("\nEIMS ECHO_NOTE SOURCE COVERAGE (COMPACT, NOT LABELS)")
+print(notes.to_string(index=False))
+print("\nEIMS REST/GENERIC NUMERIC WMSI SOURCE COVERAGE (COMPACT)")
+print(wmsi.to_string(index=False))
+\`\`\`
+
+Even compact results can be suppressed if one primary or
+complementary category remains < 11. Do NOT combine these counts
+with previous aggregate releases without Mayo's cross-report
+disclosure review. If still suppressed, stop seeking finer
+counts; escalate the label source/matching question to the
+clinical advisors. This does not authorize rebuilding or
+modifying \`echo_analytic\`.
