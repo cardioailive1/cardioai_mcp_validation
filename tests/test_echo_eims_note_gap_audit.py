@@ -31,7 +31,7 @@ def test_native_sql_selects_only_eims_exam_keyed_note_coverage():
         load_study()["modality"],
         start="2012-01-01", end="2023-12-31",
     )
-    assert "WITH cohort AS" in sql
+    assert "WITH cohort AS" in " ".join(sql.split())
     assert "source_tests AS" in sql
     assert "study_day AS" in sql
     assert "source_notes AS" in sql
