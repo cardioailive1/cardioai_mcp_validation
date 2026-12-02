@@ -87,9 +87,14 @@ study = load_study()
 eng = make_engine("bigquery", study)
 identity = run_eims_exam_identity_diagnostic(eng, study)
 
-# Disclosure-screened categories ONLY; still require cumulative MCP review.
-print(identity.safe_exam_summary.to_string(index=False))
-print(identity.safe_volume_impact.to_string(index=False))
+# Broad, three-group output (recommended).
+# Still requires cumulative MCP disclosure review.
+print(identity.safe_clinical_exam_summary.to_string(index=False))
+print(identity.safe_clinical_volume_impact.to_string(index=False))
+
+# Seven-category output remains available but is often fully suppressed:
+# identity.safe_exam_summary
+# identity.safe_volume_impact
 ```
 
 This runner reads the saved cohort, reuses the EIMS-first staged candidates, and retrieves the original `FACT_ECHO_TEST` conventional-TTE `ECHO_TEST_FPK`, `ACCESSION_NUMBER`, `ORDER_PROC_ID`, `ECHO_PERFORMED_DTM`, and `ROW_SOURCE_ID`. The source join uses test FPK, not patient and date as an examination crosswalk.
@@ -106,6 +111,24 @@ The mutually exclusive **one-per-patient-day** identity classes are:
 
 The volume-impact summary splits **existing missing saved LVEDV/LVESV with numeric staged candidates withheld by the current policy** across these same classifications. These are *potential review opportunities*, **not approved recoverable measurements**. No values are promoted or written by this diagnostic.
 
+### Three-group clinical evidence summary
+
+The recommended read-only output rolls up the seven statuses into **three mutually exclusive patient-day groups**:
+
+| Clinical group | Included source-status classifications | Interpretation |
+|---|---|---|
+| `potential_same_examination` | `shared_identifier_close_time_candidate`, `shared_identifier_time_review` | Shared accession/order with no populated identifier contradiction, still unverified |
+| `evidence_of_separate_examinations` | `conflicting_identifiers`, `distinct_identifier_evidence` | Contrary identifier evidence, not definitive proof of two actual studies |
+| `unresolved_examination_identity` | `insufficient_identity_evidence`, `multiple_other_source_tests`, `unknown_other_source` | Missing or competing evidence; continue withholding |
+
+The three `private_clinical_exam_summary` groups partition *only the same-day EIMS-plus-other-source review days*, not the entire 1,500-patient Echo cohort. The `private_clinical_volume_impact` counts describe only staged numeric LVEDV/LVESV candidates that would fill **currently missing** saved values but are withheld by policy. Those counts are not an estimate of automatically recoverable results.
+
+The outward-facing `safe_clinical_exam_summary` suppresses all three clinical-group counts if **any group or its complement** is below the configured `small_cell` threshold. `safe_clinical_volume_impact` has a stricter, separate release screen: the examination groups must be safe, and both metrics' affected and unaffected counts within **every** group must be disclosure-safe; tiny differences between the metric totals also suppress the entire volume table. This means the examination groups can sometimes be shown even while the volume-impact table remains suppressed.
+
+If suppressed, **do not** print, reconstruct, round-trip, or externally share exact counts using the private tables. `DISCLOSURE_REVIEW_REQUIRED` is a reminder that a local small-cell screen passed, **not approval to disclose**. Previously released tables must be considered together under MCP's cumulative-disclosure policy. There is no cohort write, policy change, reference lock or automatic examination matching.
+
+
+
 Within the restricted MCP workspace, the private tables are accessible for authorized review without exporting them:
 
 ```python
@@ -115,11 +138,13 @@ private_cases = identity.private_cases
 private_pairs = identity.private_pairs
 private_exam_counts = identity.private_exam_summary
 private_volume_counts = identity.private_volume_impact
+private_clinical_exam = identity.private_clinical_exam_summary
+private_clinical_volume = identity.private_clinical_volume_impact
 ```
 
 Do **not** print, paste, screenshot, commit, or export these private objects outside MCP. `private_pairs` supplies the EIMS/other-source comparison fields and time distance needed for a structured clinical or source-data review. Any confirmed identity must be independently adjudicated and documented, including examination type, conflicting/duplicate identifiers, and the eventual EIMS-to-DICOM study match.
 
-The safe tables apply joint all-or-nothing primary/complementary suppression across both volume metrics and all exam classifications, then still require MCP cumulative-disclosure review. In a cohort with small identity classes they may be entirely `SUPPRESSED`; do not bypass this screen by displaying private counts.
+The original seven-category safe tables retain their stricter joint all-or-nothing suppression. The broader three-group tables have the separate group and impact screens described above. All outputs still require MCP cumulative-disclosure review before leaving the workspace; do not bypass a suppression screen by displaying private counts.
 
 Tests:
 
