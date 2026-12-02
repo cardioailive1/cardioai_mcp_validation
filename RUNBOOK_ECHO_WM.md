@@ -2905,3 +2905,28 @@ BigQuery queries have **not** yet been executed in the
 Mayo workspace. The global \`VALIDATION_RUNBOOK.md\`
 **Step 2** refers to schema mapping and is distinct
 from this echo-specific post-feasibility preparation.
+
+
+### 2026-12-02 — preserve historical cohort and create versioned EIMS candidate
+
+**New create-only workflow:** \`docs/ECHO_VERSIONED_COHORT_COMPARISON.md\`
+documents \`run_versioned_candidate_cohort\`, a strict source-exam
+EIMS LVEDV/LVESV scenario applied to the SAME original 1,500
+person/index-days. It creates separate Mayo work-dataset snapshots:
+
+- \`{{work}}.echo_analytic_baseline_20261202\`
+- \`{{work}}.echo_analytic_eims_candidate_20261202\`
+
+with \`persist=True\` **only after** reviewing regression tests
+and a \`persist=False\` dry run. Snapshot load disposition
+\`WRITE_EMPTY\` refuses existing destinations. The source
+\`{{work}}.echo_analytic\` and any
+\`{{work}}.echo_analytic_locked\` are never changed or replaced.
+
+Only previously missing LVEDV/LVESV may be filled, and only on
+single-EIMS-only source TTE index days; same-day other-source
+tests stay withheld. This snapshot is a provisional engineering
+candidate (not an approved production rebuild, re-lock or
+clinical reference). All nonvolume values stay identical to the
+baseline. Clinical sign-off and image-to-source-exam matching
+remain required before scoring.
