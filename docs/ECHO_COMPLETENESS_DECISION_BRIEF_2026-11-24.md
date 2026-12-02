@@ -371,3 +371,48 @@ denominators for power planning. If source reports and structured
 results do not yield clinically acceptable references, an approved
 cardiologist-reading workflow will be necessary. Clinical sign-off
 remains pending.
+
+
+### Source audit results and disclosure-safe next iteration (2026-12-02)
+
+The first EIMS same-test source audit executed against the locked
+1,500-index-day cohort. Both the ECHO_NOTE source-availability report
+and the six-bin structured WMA report were **entirely suppressed**
+under cumulative/primary small-cell precautions, so they cannot
+yet quantify candidate coverage. No hidden count should be
+interpreted as zero.
+
+The nonpatient result-type dictionary query yielded eight names:
+three systolic regional wall-motion **timing** results (not regional
+WMA grades); \`LV_WMS_index_2D\`,
+\`LV_WMS_index_at_last_stage_2D_STR_RES\`,
+\`MC CV WALL MOTION SCORE INDEX\`,
+\`MC CV WMSI AT PEAK STRESS\`, and
+\`MC CV WMSI AT REST\`. These offer possible WMSI source
+features; they do not demonstrate territory,
+global-hypokinesis, or clinically independently adjudicated
+binary WMA labels.
+
+**Privacy-preserving next check** (read-only, newly staged):
+both EIMS source audit functions now accept
+\`report_style="compact"\`. The note audit emits only
+the count of index-days with an eligible single-EIMS-FPK
+\`ECHO_NOTE\` versus its complement. The structured audit
+emits only index-days with plausible generic/at-rest **numeric**
+WMSI (range 1–4, excluding peak/last-stage stress results)
+attached to a unique EIMS FPK versus its complement.
+The code internally validates the detailed partitions
+but will not disclose them. Primary/complementary small cells
+still suppress the entire compact view. Newly staged
+synthetic tests and run instructions are in
+\`RUNBOOK_ECHO_WM.md\`. No new source results or test passes
+are claimed until the user executes them in MCP.
+
+Even a high source WMSI rate does not close the
+\`ref_wma\`/territory/global-hypokinesis hard gate:
+we still require a signed clinical reference definition,
+adjudication protocol, exact mapping to the DICOM
+examination, class-specific evaluable counts and power
+assessment. The source audit has not altered cohort
+construction, reference tables, requirements or validation
+cohort lock.
