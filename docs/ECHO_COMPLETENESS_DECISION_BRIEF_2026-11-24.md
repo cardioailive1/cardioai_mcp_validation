@@ -283,3 +283,46 @@ the cohort, reinterpret missing reference values as zero,
 or claim any wall-motion endpoint is statistically powered
 until the actual clinical labels and same-exam DICOM linkage
 have been verified and the approval is signed.
+
+
+## 2026-12-02 executed wall-motion gate audit (MCP Cloud PC)
+
+The user ran `run_wall_motion_gate_readiness` against the
+saved 1,500 patient/index-day cohort. Display-safe outputs:
+
+| Read-only check | Outcome |
+| --- | --- |
+| `cohort_days` | 1,500 |
+| Saved `ref_wma` | 0 |
+| Saved `ref_terr_lad`, `ref_terr_rca`, `ref_terr_lcx` | 0 each |
+| Saved `ref_global_hypokinesis`, `ref_wmsi` | 0 each |
+| Saved normal and abnormal `ref_wma` | 0 each |
+| Expected `{work}.echo_wm_reference` | `TABLE_NOT_FOUND` |
+| EIMS-to-source and reference-to-DICOM identity; clinical adjudication | `NOT_VERIFIED` |
+
+**Interpretation:** The Phase 2 echo analytic has no populated wall-motion
+reference labels, and the separate report-parser reference table does not
+exist. These facts *do not establish that Mayo lacks clinical WMA
+information*. The optional `echo_wm` modality is currently disabled, so
+the standard builder falls back to null `ref_*` fields. No change to
+clinical data or cohort tables was performed.
+
+**Correct next, read-only step:** Run the existing
+`echo_wm_training.eims_note_gap_audit.run_eims_note_gap_audit(eng, study)`
+to quantify same-EIMS-exam `ECHO_NOTE` availability and narrative cues
+without exposing report text. This tests *candidate source feasibility*
+only, **not clinically accepted ref_wma, territory labels, or exam-to-image
+identity**. Even if cues are abundant, they cannot be promoted to
+independent clinical references without the signed reference/annotation
+protocol, required adjudication, and validated match to the model's DICOM
+examination. If EIMS notes are sparse, evaluate whether a clinically
+approved, independently read sample of the actual echo images is
+necessary.
+
+The `scripts/sample_size_report.py` echo plan cannot establish WMA
+power: all wall-motion endpoint `phase1` assumptions are null and the
+report omits wall-motion endpoint denominators. After clinically validated
+per-exam WMA reference availability is known, obtain separately the
+evaluable abnormal/normal denominators for WMA and each LAD/RCA/LCx/global
+endpoint (not just total patient-days), then re-estimate power with
+clinical sign-off. Do not score wall motion before the gate passes.
