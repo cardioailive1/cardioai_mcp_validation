@@ -42,7 +42,7 @@ def test_result_query_requires_same_fpk_and_eims_test_and_result_provenance():
         load_study()["modality"],
         start="2012-01-01", end="2023-12-31",
     )
-    assert "WITH cohort AS" in sql
+    assert "WITH cohort AS" in " ".join(sql.split())
     assert "source_tests AS" in sql
     assert "FROM source_tests s" in sql
     assert "FROM cohort c" in sql
