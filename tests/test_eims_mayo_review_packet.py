@@ -156,6 +156,26 @@ def test_bad_impact_equation_or_unscreened_public_table_fail_closed():
         prepare_mayo_echo_review_packet(source)
 
 
+def test_suppressed_tables_cannot_leak_visible_values():
+    source = _crosswalk()
+    source.safe_candidate_summary.loc[0, "patient_days"] = "3"
+    with pytest.raises(ValueError, match="Suppressed candidate"):
+        prepare_mayo_echo_review_packet(source)
+
+    source = _crosswalk()
+    source.safe_completeness["after_pct"] = None
+    source.safe_completeness.loc[0, "after_pct"] = 60.2
+    with pytest.raises(ValueError, match="Suppressed completeness"):
+        prepare_mayo_echo_review_packet(source)
+
+
+def test_missing_review_status_is_rejected():
+    source = _crosswalk()
+    source.private_review.loc[0, "review_status"] = None
+    with pytest.raises(ValueError, match="screened"):
+        prepare_mayo_echo_review_packet(source)
+
+
 def test_runner_delegates_only_to_existing_read_only_crosswalk(monkeypatch):
     import echo_wm_training.eims_mayo_review_packet as module
     source = _crosswalk()
