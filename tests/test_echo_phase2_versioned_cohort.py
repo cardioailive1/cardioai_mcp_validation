@@ -158,7 +158,7 @@ def test_save_is_create_only_with_external_approval_and_checks_source(tmp_path):
         save_versioned_echo_cohort(engine, STUDY, preview, approval=invalid)
     changed = MemoryEngine(base)
     changed.tables["echo_analytic"].loc[0, "age"] = 99
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="changed"):
         save_versioned_echo_cohort(changed, STUDY, preview, approval=approval)
     saved = save_versioned_echo_cohort(engine, STUDY, preview, approval=approval)
     assert saved == DEFAULT_VERSION
@@ -201,6 +201,6 @@ def test_save_refuses_mutated_private_preview(tmp_path):
         model_specific_exceptions_approved=True,
     )
     engine = MemoryEngine(base)
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="changed"):
         save_versioned_echo_cohort(engine, STUDY, preview, approval=approval)
     assert engine.writes == 0
