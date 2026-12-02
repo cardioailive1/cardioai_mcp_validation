@@ -149,11 +149,30 @@ def prepare_mayo_echo_review_packet(
         or not {"element", "status"}.issubset(safe_completeness)
         or len(safe_completeness) != 27
         or not set(_VOLUME_NAMES).issubset(safe_completeness.element)
+        or raw.review_status.isna().any()
         or not safe_candidates.status.isin([
             "SUPPRESSED", "DISCLOSURE_REVIEW_REQUIRED",
         ]).all()
+        or not safe_completeness.status.isin([
+            "SUPPRESSED", "BELOW TARGET", "PASS",
+        ]).all()
     ):
         raise ValueError("Missing locally screened review summaries")
+    suppressed_candidates = safe_candidates.status.eq("SUPPRESSED")
+    if not safe_candidates.loc[
+        suppressed_candidates, "patient_days"
+    ].eq("suppressed").all():
+        raise ValueError("Suppressed candidate counts were exposed")
+    suppressed_completeness = safe_completeness.status.eq("SUPPRESSED")
+    visible_columns = [
+        name for name in ("before_pct", "after_pct", "change_pp",
+                          "after_gap_to_target_pp")
+        if name in safe_completeness
+    ]
+    if visible_columns and safe_completeness.loc[
+        suppressed_completeness, visible_columns
+    ].notna().any().any():
+        raise ValueError("Suppressed completeness values were exposed")
     cases = raw.loc[raw.exam_status.eq(_REVIEW_EXAM)].copy()
     rows = []
     for r in cases.to_dict("records"):
