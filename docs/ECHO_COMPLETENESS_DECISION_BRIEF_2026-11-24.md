@@ -448,3 +448,42 @@ source examination. Report text or keyword presence is not
 a clinical reference; later clinical approval and exact image
 identity matching remain mandatory. Do not modify or rebuild
 the saved \`echo_analytic\` yet.
+
+
+### Executed compact EIMS ECHO_NOTE source audit (2026-12-02)
+
+The Mayo Cloud PC compact audit \`run_eims_note_gap_audit(...,
+report_style="compact")\` successfully returned:
+
+- Saved cohort: **1,500** index-days
+- Exactly-one-EIMS-source-test FPK with populated
+  \`FACT_ECHO_TEST.ECHO_NOTE\`: **180/1,500 (12.00%)**
+- Other days without a qualifying uniquely linked EIMS source
+  note: **1,320/1,500 (88.00%)**
+
+Together with the previously executed same-cohort resting/generic
+structured EIMS WMSI source audit (**341/1,500, 22.73%**),
+the union of these two **potential source channels** is bounded
+between 341 and 521 index-days (22.73–34.73%). The
+actual overlap has **not** been measured and the lower/upper
+bounds are arithmetic, not observed combined coverage.
+
+**Scope restrictions:** This is not total echo-note availability
+across all Mayo source systems. In particular, Epic or other
+source notes on the same date must not be silently assigned
+to an EIMS examination; Mayo has confirmed that separate
+echo exams can occur on one day. These reports are not
+clinically adjudicated reference labels and WMSI is not
+equivalent to territory/global-hypokinesis labels.
+
+**Decision implication:** Do not infer wall-motion endpoint
+feasibility or power from the two candidate source counts.
+Provide these documented findings to clinical lead Sampson
+and seek a definitive reference-reading/mapping plan:
+confirm any additional authoritative and exam-linked
+narrative/structured source, adjudication protocol, matching
+to model DICOM studies, acceptable target sample sizes by
+normal/abnormal and regional class, and whether additional
+cardiologist reading is required. This is upstream investigation
+only. \`echo_analytic\`, cohort builder, acceptance targets,
+locked cohort and validation scoring remain unchanged.
