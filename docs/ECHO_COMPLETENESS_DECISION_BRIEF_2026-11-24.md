@@ -487,3 +487,37 @@ normal/abnormal and regional class, and whether additional
 cardiologist reading is required. This is upstream investigation
 only. \`echo_analytic\`, cohort builder, acceptance targets,
 locked cohort and validation scoring remain unchanged.
+
+
+### 2026-12-02 nonimage Step 2 preparation while echo DICOM delivery is pending
+
+The study team expects additional Mayo image data for the echo models;
+a mismatch between available structured source records and
+image-derived references is **a hypothesis, not yet an established
+cause**. The saved analytic cohort still has NOT been rebuilt,
+and its existing \`ref_*\` nulls are not source-coverage evidence.
+
+To avoid blocking unrelated validation engineering, a separate,
+read-only \`echo_wm_training/phase2_stage2_preflight.py\`
+has been staged on the fork. Its sole purpose is to prepare
+a strict **in-memory EIMS-first cohort volume what-if** and
+a nonimage readiness checklist. It:
+- requires an EIMS-only, single-FPK source exam (for now);
+  withholds same-day Epic+EIMS and other ambiguous exams;
+- keeps pre-existing cohort LV volumes untouched, even if an
+  EIMS candidate disagrees;
+- checks saved index-day cardinality, numeric expert EF,
+  adult age and sex as status-only checks;
+- compares original 27-element completeness without writing
+  a cohort table or changing requirements;
+- marks signed model-specific EIMS selection/exception policy,
+  matching to actual DICOM studies, adjudicated WMA/territory
+  references and scoring authorization as explicitly **PENDING**.
+
+An echo-specific execution guide with the synthetic test
+command and fresh Cloud PC IPython snippet is committed as
+\`docs/ECHO_PHASE2_STAGE2_PREPARATION.md\`. These newly
+committed tests and code have **not** been run against Mayo
+yet; do not claim an approved or completed rebuild, a signed
+clinical exception, or a scored endpoint. Post-delivery
+exam matching and clinical sign-off remain hard gates.
