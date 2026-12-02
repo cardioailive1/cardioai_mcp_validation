@@ -416,3 +416,35 @@ examination, class-specific evaluable counts and power
 assessment. The source audit has not altered cohort
 construction, reference tables, requirements or validation
 cohort lock.
+
+
+### Executed compact EIMS WMSI source audit (2026-12-02)
+
+The Mayo Cloud PC BigQuery query was corrected to propagate
+\`result_label\` into \`candidate_rows\`; it then successfully
+returned the following suppression-reviewed broad aggregate:
+
+- Saved cohort index-days: **1,500**
+- Index-days with exactly one EIMS source-test FPK and an explicit
+  numeric (1–4) **rest/generic** WMSI result: **341 / 1,500
+  (22.73%)**
+- Other index-days without a qualifying uniquely linked
+  rest/generic WMSI result under this query: **1,159 / 1,500
+  (77.27%)**
+
+These are **source-level feasibility categories**, not populated
+\`echo_analytic.ref_wma\`, not a physician-adjudicated abnormal WMA
+reference, and not a confirmed DICOM matching rate. They do not
+establish absence of WMA data among the 1,159 non-qualifying days.
+The earlier DIM dictionary search surfaced eight WMA-related
+result-type names, principally WMSI and regional wall-motion
+*timing*, not verified segmental clinical labels. WMSI alone
+does not yield validated LAD/RCA/LCx territory labels.
+
+**Next upstream check:** run the compact
+\`run_eims_note_gap_audit(eng, study, report_style="compact")\` to
+measure narrative report availability from the unique EIMS
+source examination. Report text or keyword presence is not
+a clinical reference; later clinical approval and exact image
+identity matching remain mandatory. Do not modify or rebuild
+the saved \`echo_analytic\` yet.
