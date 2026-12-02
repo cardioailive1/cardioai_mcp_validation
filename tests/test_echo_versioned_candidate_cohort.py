@@ -157,7 +157,7 @@ def test_create_only_persists_two_new_tables_preserving_baseline(monkeypatch):
         "echo_analytic_eims_candidate_20261202",
     }
     old, new = stored.values()
-    assert old.loc[0, "lv_end_diastolic_volume"] is None
+    assert pd.isna(old.loc[0, "lv_end_diastolic_volume"])
     assert new.loc[0, "lv_end_diastolic_volume"] == 110.
     assert old.loc[1, "lv_end_systolic_volume"] == 45.
     assert new.loc[1, "lv_end_systolic_volume"] == 45.
