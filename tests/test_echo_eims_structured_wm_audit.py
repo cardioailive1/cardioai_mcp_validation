@@ -7,6 +7,7 @@ from echo_wm_training.eims_structured_wm_audit import (
     structured_wm_source_sql,
     structured_wm_type_metadata_sql,
     protect_structured_wm_counts,
+    protect_structured_wm_compact_counts,
 )
 
 
@@ -106,3 +107,49 @@ def test_fail_closed_when_group_counts_do_not_partition():
     with pytest.raises(ValueError, match="window"):
         structured_wm_source_sql(load_study()["modality"],
                                  start="2024-01-01", end="2023-12-31")
+
+
+def test_numeric_rest_or_generic_wmsi_is_aggregated_not_assumed_reference():
+    raw = _row(
+        unique_eims_test_days=1430,
+        unique_eims_rest_generic_numeric_wmsi=320,
+        one_eims_with_segment_candidate=5,
+        one_eims_no_named_candidate=985,
+    )
+    assert (protect_structured_wm_counts(raw).patient_days == "suppressed").all()
+    compact = protect_structured_wm_compact_counts(raw).set_index("measure")
+    assert compact.loc["cohort_days", "patient_days"] == "1500"
+    assert compact.loc[
+        "unique_eims_with_rest_or_generic_numeric_wmsi", "patient_days"
+    ] == "320"
+    assert compact.loc["without_qualifying_unique_eims_wmsi", "patient_days"] == "1180"
+
+
+def test_compact_wmsi_suppresses_small_primary_or_eligible_complement():
+    for count in (5, 1425):
+        raw = _row(
+            unique_eims_test_days=1430,
+            unique_eims_rest_generic_numeric_wmsi=count,
+        )
+        result = protect_structured_wm_compact_counts(raw)
+        assert (result.patient_days == "suppressed").all()
+
+
+def test_compact_wmsi_rejects_inconsistent_eligibility():
+    with pytest.raises(ValueError, match="Inconsistent"):
+        protect_structured_wm_compact_counts(
+            _row(unique_eims_test_days=1420,
+                 unique_eims_rest_generic_numeric_wmsi=320)
+        )
+
+
+def test_source_sql_separates_rest_generic_wmsi_from_peak_stress():
+    sql = structured_wm_source_sql(
+        load_study()["modality"],
+        start="2012-01-01", end="2023-12-31",
+    )
+    assert "AS unique_eims_test_days" in sql
+    assert "AS unique_eims_rest_generic_numeric_wmsi" in sql
+    assert "peak.stress|last.stage|str_res" in sql
+    assert "numeric_value BETWEEN 1 AND 4" in sql
+    assert "FACT_ECHO_RESULTS" in sql
