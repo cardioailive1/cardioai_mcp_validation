@@ -70,6 +70,65 @@ The private aggregates can show whether a missing improvement is mainly caused b
 
 This step never writes to BigQuery or authorizes an alternative source selection policy. Clinical approval, EIMS FPK-to-DICOM crosswalk, reference adjudication, and any validation scoring remain separate prerequisites.
 
+## EIMS-to-other-source examination identity investigation (read-only)
+
+When `Withheld by source policy` dominates missing LV volume candidates, investigate whether the EIMS source TTE and another conventional TTE are separate physical examinations or two representations of one examination. **Do not treat patient/index date or a close timestamp alone as examination identity.**
+
+After updating `validation/echo-wm-mcp`, run inside MCP:
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.eims_exam_identity_diagnostic import (
+    run_eims_exam_identity_diagnostic,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+identity = run_eims_exam_identity_diagnostic(eng, study)
+
+# Disclosure-screened categories ONLY; still require cumulative MCP review.
+print(identity.safe_exam_summary.to_string(index=False))
+print(identity.safe_volume_impact.to_string(index=False))
+```
+
+This runner reads the saved cohort, reuses the EIMS-first staged candidates, and retrieves the original `FACT_ECHO_TEST` conventional-TTE `ECHO_TEST_FPK`, `ACCESSION_NUMBER`, `ORDER_PROC_ID`, `ECHO_PERFORMED_DTM`, and `ROW_SOURCE_ID`. The source join uses test FPK, not patient and date as an examination crosswalk.
+
+The mutually exclusive **one-per-patient-day** identity classes are:
+
+- `shared_identifier_close_time_candidate`: shared exact accession or order, no populated identifier contradictions, and recorded timestamps within 60 seconds. This is **provisional**, not proof of one exam.
+- `shared_identifier_time_review`: shared exact accession or order but a missing or more distant timestamp. Clinical review required.
+- `conflicting_identifiers`: some identifiers match but another populated identifier differs. Withheld.
+- `distinct_identifier_evidence`: populated accession and/or order identifiers differ without a match. Suggests separate examinations, not definitive proof.
+- `insufficient_identity_evidence`: no usable agreeing or disagreeing identifier evidence, even if timestamps are close.
+- `multiple_other_source_tests`: more than one other-source TTE on that day; matching one does not resolve the competing records.
+- `unknown_other_source`: missing source provenance for the comparison record.
+
+The volume-impact summary splits **existing missing saved LVEDV/LVESV with numeric staged candidates withheld by the current policy** across these same classifications. These are *potential review opportunities*, **not approved recoverable measurements**. No values are promoted or written by this diagnostic.
+
+Within the restricted MCP workspace, the private tables are accessible for authorized review without exporting them:
+
+```python
+# PRIVATE: patient identifiers, test FPKs, accession/order IDs, timestamps,
+# source identifiers and sensitive exact counts. Keep inside MCP.
+private_cases = identity.private_cases
+private_pairs = identity.private_pairs
+private_exam_counts = identity.private_exam_summary
+private_volume_counts = identity.private_volume_impact
+```
+
+Do **not** print, paste, screenshot, commit, or export these private objects outside MCP. `private_pairs` supplies the EIMS/other-source comparison fields and time distance needed for a structured clinical or source-data review. Any confirmed identity must be independently adjudicated and documented, including examination type, conflicting/duplicate identifiers, and the eventual EIMS-to-DICOM study match.
+
+The safe tables apply joint all-or-nothing primary/complementary suppression across both volume metrics and all exam classifications, then still require MCP cumulative-disclosure review. In a cohort with small identity classes they may be entirely `SUPPRESSED`; do not bypass this screen by displaying private counts.
+
+Tests:
+
+```bash
+python -m pytest -q tests/test_eims_exam_identity_diagnostic.py
+```
+
+The diagnostic performs **no writes**, does **not** change the existing single-EIMS-only overlay policy, and does **not** authorize rebuilding, locking, or scoring an Echo cohort.
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
@@ -108,7 +167,7 @@ The version is **not** an adjudicated or locked reference standard. EIMS-to-DICO
 ## Tests
 
 ```bash
-python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py
+python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py
 ```
 
 These synthetic tests cover source conflicts, preservation of all existing data, small-cell suppression, expected cohort size, create-only behavior, stale-source rejection, and failure without approval.
