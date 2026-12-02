@@ -84,23 +84,32 @@ def _verify_version(baseline: pd.DataFrame, version: pd.DataFrame) -> None:
     if not old[_KEYS].equals(new[_KEYS]):
         raise ValueError("Version changed saved cohort identity")
     other = [name for name in baseline if name not in _VOLUME_NAMES]
-    pd.testing.assert_frame_equal(old[other], new[other], check_dtype=False)
+    try:
+        pd.testing.assert_frame_equal(old[other], new[other], check_dtype=False)
+    except AssertionError:
+        raise ValueError("Version changed non-volume clinical data") from None
     for name in _VOLUME_NAMES:
         previous, updated = old[name], new[name]
         if (previous.notna() & updated.isna()).any():
             raise ValueError("Version removed an existing volume")
-        pd.testing.assert_series_equal(
-            previous.loc[previous.notna()], updated.loc[previous.notna()],
-            check_dtype=False, check_names=False,
-        )
+        try:
+            pd.testing.assert_series_equal(
+                previous.loc[previous.notna()], updated.loc[previous.notna()],
+                check_dtype=False, check_names=False,
+            )
+        except AssertionError:
+            raise ValueError("Version replaced an existing volume") from None
 
 
 def _verify_original_unchanged(saved: pd.DataFrame, latest: pd.DataFrame) -> None:
     if list(saved.columns) != list(latest.columns):
         raise ValueError("Baseline schema changed after preparing the version")
-    pd.testing.assert_frame_equal(
-        _key_ordered(saved), _key_ordered(latest), check_dtype=False,
-    )
+    try:
+        pd.testing.assert_frame_equal(
+            _key_ordered(saved), _key_ordered(latest), check_dtype=False,
+        )
+    except AssertionError:
+        raise ValueError("Cohort contents changed since the preview") from None
 
 
 def prepare_versioned_echo_cohort(
@@ -128,7 +137,10 @@ def prepare_versioned_echo_cohort(
     version = expanded.loc[:, list(baseline.columns)].copy()
     version["index_date"] = baseline["index_date"].to_numpy(copy=True)
     _verify_version(baseline, version)
-    pd.testing.assert_frame_equal(original, baseline)
+    try:
+        pd.testing.assert_frame_equal(original, baseline)
+    except AssertionError:
+        raise ValueError("Preparation mutated the original cohort") from None
     if len(report) != 27 or int(report.required.sum()) != 19:
         raise ValueError("Echo deck completeness contract changed")
 
