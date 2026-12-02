@@ -152,4 +152,10 @@ def test_source_sql_separates_rest_generic_wmsi_from_peak_stress():
     assert "AS unique_eims_rest_generic_numeric_wmsi" in sql
     assert "peak.stress|last.stage|str_res" in sql
     assert "numeric_value BETWEEN 1 AND 4" in sql
+    # The flags CTE references result_label: it must be projected by
+    # candidate_rows, not only the upstream result_rows CTE.
+    candidate_rows = sql.split("candidate_rows AS (", 1)[1].split(
+        "flags AS (", 1
+    )[0]
+    assert "SELECT person_id, index_date, result_label," in candidate_rows
     assert "FACT_ECHO_RESULTS" in sql
