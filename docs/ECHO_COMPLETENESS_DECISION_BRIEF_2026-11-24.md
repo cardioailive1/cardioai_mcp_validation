@@ -161,3 +161,125 @@ that reveals protected small cells.
 **Status:** Code staged; Mayo read-only feasibility runs completed;
 decision and clinical sign-off **pending**. No configuration thresholds
 or production cohort mutation authorized yet.
+
+
+## Sampson review received 2026-12-02 — clinical gate decision, not signature
+
+Sampson agrees **in principle** to proceed with explicit, clinically
+signed **model-specific exceptions**. The overall 95% completeness
+figure is a **secondary endpoint, not a hard gate on the EF primary
+analysis**. Do not lower the global requirement or silently change
+individual required/optional flags before documented sign-off.
+
+**Hard gates before validation scoring:**
+- Expert LVEF (100%) and age/sex (100%): current evidence passes;
+  EF reference must still correspond to the images actually scored.
+- Exact clinical examination identity: reference and model DICOM
+  images must represent the same examination. The single-EIMS-source-test
+  constraint is an interim safeguard; multiple EIMS and competing
+  Epic/EIMS same-day exams must be counted/excluded and governed
+  by the signed clinical selection rule.
+- **ref_wma, ref_terr_lad, ref_terr_rca, ref_terr_lcx and
+  ref_global_hypokinesis** must have *validated*, matched reference
+  labels and adequate positive/negative sample sizes for their
+  sensitivity and specificity endpoints; WMSI is also scored.
+  This is **different from** the report-derived 12.8%
+  wall_motion element.
+- The 1,500-patient validation cohort remains excluded from
+  wall-motion training; reference, source test and DICOM exam identity
+  must be confirmed per exam.
+
+**Supporting / proposed exceptions, pending signed clinical approval:**
+- EIMS LVEDV/LVESV (~64% candidates) are descriptive for the EF
+  primary endpoints; chamber-size kappa may be reported on its
+  evaluable volume+BSA subset only.
+- Height/weight/BMI: document observed completeness and limits;
+  keep date windows unchanged.
+- Image quality and clinical indication: propose moving to optional
+  covariates/subgroups, assessed where present.
+- LA diameter: propose optional or a clinically authorized
+  LA volume-index replacement under a revised definition.
+- Report-derived wall_motion: propose retiring its required
+  status or sourcing consistently from validated ref_wma.
+
+**Approved pathway after clinical signature:**
+1. Complete aggregate wall-motion clinical-reference availability and
+   exact-exam identity review; assess evaluable positive/negative
+   denominators and power. If references are insufficient, plan
+   physician readings instead of treating a missing endpoint
+   reference as an allowable exception.
+2. Sign off on EIMS index-exam selection, biplane > 3D >
+   single-plane (or approved alternative), conflicting-tier
+   withholding, and handling of same-day Epic + EIMS exams.
+3. Only then authorize controlled EIMS source integration,
+   documented before/after completeness audit, re-lock cohort,
+   and perform validation scoring.
+
+### Newly identified reference readiness blockers in repository
+
+- config/modality_tables.yaml currently contains
+  **echo_wm.enabled: false**. Hence the standard CohortBuilder
+  extractor currently yields NULL for ref_* fields instead of
+  using echo_wm_reference, whether or not the underlying table
+  has ever been built. A null saved reference therefore
+  cannot establish source scarcity.
+- echo_wm_training.mcp_echo.reference_table builds
+  **report-parser-derived candidates** containing person_id,
+  study_uid, study_datetime and labels. It does **not** include
+  FACT_ECHO_TEST.ECHO_TEST_FPK; a same-day join is **not**
+  verified same-examination linkage or clinical adjudication.
+- scripts/sample_size_report.py presently includes EF
+  correlation/MAE/category agreement and chamber-size endpoints
+  for echo, **not wall-motion sensitivity/specificity endpoints**.
+  These have phase1: null, so valid power estimates need
+  measured per-endpoint positive/negative denominators and
+  clinically defensible true-performance assumptions before
+  they can be computed.
+
+A new **read-only** diagnostic,
+echo_wm_training/wall_motion_gate_readiness.py, separately counts
+(1) reference values already present on the saved analytic
+cohort, and (2) *if it exists*, uniquely dated,
+unhedged source report-derived candidates in echo_wm_reference.
+It checks source-table metadata first. All source counts are
+explicitly NOT validated reference availability, and the
+status always says exact EIMS/DICOM identity and clinical
+adjudication are NOT_VERIFIED. Missing or inaccessible source
+tables are reported as such, not as zero clinical references.
+
+**Run only in Mayo Cloud PC; do not export patient rows:**
+
+\`\`\`bash
+git pull --ff-only
+python -m pytest -q tests/test_echo_wall_motion_gate_readiness.py
+\`\`\`
+
+Fresh IPython:
+
+\`\`\`python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.wall_motion_gate_readiness import (
+    run_wall_motion_gate_readiness,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+saved_refs, source_state, source_candidates = run_wall_motion_gate_readiness(
+    eng, study
+)
+print("CURRENT SAVED REFERENCE COVERAGE")
+print(saved_refs.to_string(index=False))
+print("REPORT-DERIVED SOURCE STATUS (NOT CLINICAL VALIDATION)")
+print(source_state.to_string(index=False))
+if not source_candidates.empty:
+    print("UNVERIFIED SOURCE REPORT REFERENCE CANDIDATES")
+    print(source_candidates.to_string(index=False))
+\`\`\`
+
+The script and synthetic tests have **not** been run on Mayo
+data yet. Do not turn on the reference modality, rebuild
+the cohort, reinterpret missing reference values as zero,
+or claim any wall-motion endpoint is statistically powered
+until the actual clinical labels and same-exam DICOM linkage
+have been verified and the approval is signed.
