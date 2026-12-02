@@ -154,6 +154,62 @@ python -m pytest -q tests/test_eims_exam_identity_diagnostic.py
 
 The diagnostic performs **no writes**, does **not** change the existing single-EIMS-only overlay policy, and does **not** authorize rebuilding, locking, or scoring an Echo cohort.
 
+## Examination timing, encounter identity, and possible repeat TTE records
+
+The read-only timing diagnostic investigates the possibility that one assessment generates multiple TTE records (for example, an initial low-quality acquisition followed by another attempt). **Different records do not prove separate physical examinations**, and matching encounter numbers or timestamps do **not** prove identical examinations.
+
+After pulling the updated `validation/echo-wm-mcp` branch, run inside the Mayo Cloud PC:
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.eims_timing_encounter_diagnostic import (
+    run_eims_timing_encounter_diagnostic,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+timing = run_eims_timing_encounter_diagnostic(eng, study)
+
+# Nonpatient metadata status, safe to inspect.
+print("Encounter field:", timing.encounter_field_status)
+
+# Disclosure-screened counts; require cumulative Mayo disclosure approval
+# before sharing outside the restricted workspace.
+print(timing.safe_timing.to_string(index=False))
+print(timing.safe_encounters.to_string(index=False))
+print(timing.safe_repeats.to_string(index=False))
+```
+
+The query uses the existing cohort-scoped conventional TTE selection, retains all `ECHO_TEST_FPK` records, and reads `ECHO_PERFORMED_DTM`, accession/order identifiers, `ROW_SOURCE_ID`, and `DIM_ECHO_TEST` description. It checks BigQuery table/view schema metadata for `FACT_ECHO_TEST.ENCOUNTER_NUMBER` **before** referencing that column. If missing or metadata cannot be inspected, SQL returns a null placeholder and the status explains why encounter matching was unavailable. This is **not** a search for an encounter mapping in other source tables; any alternate mapping must be independently discovered and verified.
+
+The same patient/index-day may contain more than one EIMS and/or other-source TTE record. Only a day with **exactly one EIMS record and one other-source record** receives a single cross-source time bucket and encounter comparison. Competing cross-source test FPKs are kept separate, not matched to the nearest study. Multiple records from a **single exact `ROW_SOURCE_ID`** are separately identified, with consecutive recorded-time gaps. Different non-EIMS source IDs are not treated as the same source.
+
+Time buckets distinguish identical recorded timestamps, 1–60 seconds, up to 5 minutes, 30 minutes, 2 hours, more than 2 hours, and missing timestamps. A shared encounter number is **encounter evidence**, not exam identity; source systems may use noncomparable encounter IDs. `ECHO_PERFORMED_DTM` may also reflect administrative rather than acquisition time, so verify semantics with Mayo before making clinical interpretations.
+
+Sensitive internal details, including patient/index-day identifiers, test FPKs, raw accessions, source-specific encounter numbers, timestamps, and unsuppressed counts, are only available to an authorized reviewer **inside MCP**:
+
+```python
+# PRIVATE: never print, screenshot, export, or share these outside MCP
+day_details = timing.private_days
+cross_source_pairs = timing.private_pairs
+same_source_sequences = timing.private_same_source_sequences
+time_counts = timing.private_timing
+encounter_counts = timing.private_encounters
+repeat_counts = timing.private_repeats
+missing_volume_opportunities = timing.private_volume_by_time
+```
+
+The safe summaries use joint all-or-nothing small-cell and complementary suppression across the same cohort; all counts may still be suppressed. Their existence does not authorize bypassing Mayo's **cumulative** disclosure review.
+
+These are **record-level investigation tools**, not an exam crosswalk, proof of a repeat acquisition, approval to use EIMS measurements, a DICOM image link, a clinical quality adjudication, or permission to rebuild/score the cohort. Keep the conservative source policy unchanged until those decisions are signed.
+
+Run synthetic regression coverage:
+
+```bash
+python -m pytest -q tests/test_eims_timing_encounter_diagnostic.py
+```
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
@@ -192,7 +248,7 @@ The version is **not** an adjudicated or locked reference standard. EIMS-to-DICO
 ## Tests
 
 ```bash
-python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py
+python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py
 ```
 
 These synthetic tests cover source conflicts, preservation of all existing data, small-cell suppression, expected cohort size, create-only behavior, stale-source rejection, and failure without approval.
