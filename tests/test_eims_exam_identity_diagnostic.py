@@ -4,8 +4,8 @@ import pytest
 
 from cardioai_mcp.config import load_study
 from echo_wm_training.eims_exam_identity_diagnostic import (
-    diagnose_eims_exam_identity, eims_other_source_identity_rows_sql,
-    run_eims_exam_identity_diagnostic,
+    _screen_clinical_identity_groups, diagnose_eims_exam_identity,
+    eims_other_source_identity_rows_sql, run_eims_exam_identity_diagnostic,
 )
 
 
@@ -122,6 +122,100 @@ def test_eims_cross_source_identity_requires_strong_uncrossed_evidence():
         result.private_volume_impact.metric.eq("lv_end_systolic_volume"),
         "patient_days",
     ].sum() == 7
+
+
+def test_three_clinical_groups_reconcile_to_detailed_statuses_and_impacts():
+    base, candidates, ttes = _fixtures()
+    result = diagnose_eims_exam_identity(base, candidates, ttes, small_cell=1)
+    exam = result.private_clinical_exam_summary.set_index("clinical_group")
+    assert exam.patient_days.to_dict() == {
+        "potential_same_examination": 2,
+        "evidence_of_separate_examinations": 2,
+        "unresolved_examination_identity": 3,
+    }
+    impact = result.private_clinical_volume_impact.pivot(
+        index="clinical_group", columns="metric", values="patient_days"
+    )
+    assert impact.loc["potential_same_examination",
+                      "lv_end_diastolic_volume"] == 2
+    assert impact.loc["evidence_of_separate_examinations",
+                      "lv_end_diastolic_volume"] == 1
+    assert impact.loc["unresolved_examination_identity",
+                      "lv_end_diastolic_volume"] == 3
+    assert impact["lv_end_diastolic_volume"].sum() == 6
+    assert impact["lv_end_systolic_volume"].sum() == 7
+    assert result.safe_clinical_exam_summary.status.eq(
+        "DISCLOSURE_REVIEW_REQUIRED"
+    ).all()
+
+
+def _group_case_frame(group_sizes=(30, 30, 30), volumes=(15, 15)):
+    classifications = (
+        "shared_identifier_close_time_candidate",
+        "conflicting_identifiers",
+        "insufficient_identity_evidence",
+    )
+    cases = []
+    for classification, size in zip(classifications, group_sizes):
+        for i in range(size):
+            cases.append({
+                "classification": classification,
+                "lv_end_diastolic_volume_withheld_missing": i < volumes[0],
+                "lv_end_systolic_volume_withheld_missing": i < volumes[1],
+            })
+    return pd.DataFrame(cases)
+
+
+def test_three_group_release_works_when_counts_and_complements_are_safe():
+    cases = _group_case_frame()
+    _, _, safe_exam, safe_volume = _screen_clinical_identity_groups(
+        cases, small_cell=11,
+    )
+    assert safe_exam.patient_days.tolist() == ["30", "30", "30"]
+    assert safe_exam.status.eq("DISCLOSURE_REVIEW_REQUIRED").all()
+    assert safe_volume.patient_days.tolist() == ["15"] * 6
+    assert safe_volume.status.eq("DISCLOSURE_REVIEW_REQUIRED").all()
+
+
+def test_small_volume_subgroups_do_not_hide_safe_examination_groups():
+    cases = _group_case_frame(volumes=(29, 30))
+    _, _, safe_exam, safe_volume = _screen_clinical_identity_groups(
+        cases, small_cell=11,
+    )
+    assert safe_exam.patient_days.tolist() == ["30", "30", "30"]
+    assert safe_exam.status.eq("DISCLOSURE_REVIEW_REQUIRED").all()
+    assert set(safe_volume.patient_days) == {"suppressed"}
+    assert safe_volume.status.eq("SUPPRESSED").all()
+
+
+def test_small_metric_difference_triggers_conservative_impact_suppression():
+    cases = _group_case_frame(volumes=(15, 16))
+    _, _, safe_exam, safe_volume = _screen_clinical_identity_groups(
+        cases, small_cell=11,
+    )
+    assert safe_exam.status.eq("DISCLOSURE_REVIEW_REQUIRED").all()
+    assert safe_volume.status.eq("SUPPRESSED").all()
+
+
+def test_small_exam_group_suppresses_all_three_clinical_counts():
+    cases = _group_case_frame(group_sizes=(5, 30, 30), volumes=(2, 2))
+    _, _, safe_exam, safe_volume = _screen_clinical_identity_groups(
+        cases, small_cell=11,
+    )
+    assert set(safe_exam.patient_days) == {"suppressed"}
+    assert set(safe_volume.patient_days) == {"suppressed"}
+
+
+def test_zero_group_and_invalid_group_mapping():
+    cases = _group_case_frame(group_sizes=(0, 30, 30), volumes=(15, 15))
+    _, _, exam, impact = _screen_clinical_identity_groups(
+        cases, small_cell=11,
+    )
+    assert exam.patient_days.iloc[0] == "0"
+    assert impact.status.eq("DISCLOSURE_REVIEW_REQUIRED").all()
+    cases.loc[0, "classification"] = "UNRECOGNIZED"
+    with pytest.raises(ValueError, match="Unrecognized"):
+        _screen_clinical_identity_groups(cases, small_cell=11)
 
 
 def test_identity_requires_actual_identifier_not_near_timestamp():
@@ -281,3 +375,5 @@ def test_runner_is_read_only_and_uses_staged_candidates(monkeypatch):
     result = run_eims_exam_identity_diagnostic(ReadOnlyEngine(), study)
     assert result.private_exam_summary.patient_days.sum() == 7
     assert (result.safe_exam_summary.status == "SUPPRESSED").all()
+    assert len(result.private_clinical_exam_summary) == 3
+    assert len(result.safe_clinical_volume_impact) == 6
