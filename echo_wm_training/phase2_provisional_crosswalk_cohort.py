@@ -24,8 +24,7 @@ from .eims_provisional_crosswalk import (
 )
 from .phase2_stage2_preflight import phase2_nonimage_readiness
 from .phase2_versioned_cohort import (
-    _key_ordered, _same_keys_in_order, _verify_version,
-    _verify_original_unchanged,
+    _same_keys_in_order, _verify_version, _verify_original_unchanged,
 )
 
 _STUDY = "CA-AGENTS-VAL-PHASE2"
@@ -49,6 +48,38 @@ class ProvisionalEchoCohortPreview:
     safe_completeness: pd.DataFrame = field(repr=False)
     readiness: pd.DataFrame = field(repr=False)
     status: str = _UNAPPROVED
+
+
+def _require_identical_patient_days(
+    saved: pd.DataFrame, overlay: pd.DataFrame,
+) -> None:
+    """Compare exact patient/date keys independent of row order/pandas dtype.
+
+    Unlike DataFrame.equals(), a one-to-one merge tolerates equivalent
+    nullable/integer numeric key dtypes from BigQuery and pandas. Do not
+    stringify patient identifiers or perform fuzzy date/id matching.
+    """
+    saved_keys = saved[_KEYS].copy()
+    overlay_keys = overlay[_KEYS].copy()
+    for keys in (saved_keys, overlay_keys):
+        keys["index_date"] = pd.to_datetime(
+            keys["index_date"], errors="raise"
+        ).dt.date
+        if keys.isna().any().any() or keys.duplicated(_KEYS).any():
+            raise ValueError("Staging overlay has missing/duplicate patient-day keys")
+    if len(saved_keys) != len(overlay_keys):
+        raise ValueError("Staging overlay changed saved patient-day cardinality")
+    try:
+        matches = saved_keys.merge(
+            overlay_keys, on=_KEYS, how="outer", indicator=True,
+            validate="one_to_one",
+        )
+    except (ValueError, TypeError) as exc:
+        raise ValueError(
+            "Staging overlay patient-day identities cannot be compared safely"
+        ) from exc
+    if len(matches) != len(saved_keys) or not matches["_merge"].eq("both").all():
+        raise ValueError("Staging overlay changed saved patient-day identities")
 
 
 def _make_preview(
@@ -156,10 +187,7 @@ def save_provisional_echo_cohort(
     latest = eng.read_table("echo_analytic")
     _verify_original_unchanged(preview.baseline, latest)
     _verify_version(latest, preview.version)
-    latest_keys = _key_ordered(latest)[_KEYS]
-    overlay_keys = _key_ordered(preview.overlay)[_KEYS]
-    if not latest_keys.equals(overlay_keys):
-        raise ValueError("Staging overlay changed saved patient-day identities")
+    _require_identical_patient_days(latest, preview.overlay)
     _, expanded = compare_echo_completeness(
         load_cohort("echo"), latest, preview.overlay,
     )
