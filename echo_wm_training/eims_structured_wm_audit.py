@@ -110,7 +110,7 @@ result_rows AS (
     ON ty.{ty['key']} = x.{rc['result_type_key']}
 ),
 candidate_rows AS (
-  SELECT person_id, index_date,
+  SELECT person_id, index_date, result_label,
          REGEXP_CONTAINS(result_label, r'{_TYPE_PATTERN}') AS wm_named,
          REGEXP_CONTAINS(result_label, r'{_WMSI_PATTERN}') AS wmsi_named,
          REGEXP_CONTAINS(result_label, r'{_SEGMENT_PATTERN}') AS segment_named,
