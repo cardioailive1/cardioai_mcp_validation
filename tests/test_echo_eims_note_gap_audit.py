@@ -5,6 +5,7 @@ import pytest
 from cardioai_mcp.config import load_study
 from echo_wm_training.eims_note_gap_audit import (
     eims_note_gap_sql, protect_eims_note_gap_counts,
+    protect_eims_note_compact_counts,
 )
 
 
@@ -90,3 +91,23 @@ def test_malformed_overlap_counts_fail_closed():
         )
     with pytest.raises(ValueError, match="small_cell"):
         protect_eims_note_gap_counts(_counts(), small_cell=0)
+
+
+def test_compact_note_coverage_does_not_release_sparse_cue_intersections():
+    raw = _counts(missing_wall_motion_with_cue=5)
+    assert (protect_eims_note_gap_counts(raw).patient_days == "suppressed").all()
+    compact = protect_eims_note_compact_counts(raw).set_index("measure")
+    assert compact.loc["cohort_days", "patient_days"] == "1500"
+    assert compact.loc["unique_eims_fpk_with_echo_note", "patient_days"] == "700"
+    assert compact.loc["other_or_without_unique_eims_note", "patient_days"] == "800"
+
+
+def test_compact_note_coverage_respects_known_sole_eims_complement():
+    raw = _counts(sole_eims_test_days=704, sole_eims_with_note=700)
+    compact = protect_eims_note_compact_counts(raw)
+    assert (compact.patient_days == "suppressed").all()
+
+
+def test_compact_note_invalid_overlaps_fail_closed():
+    with pytest.raises(ValueError, match="Impossible"):
+        protect_eims_note_compact_counts(_counts(missing_image_quality_with_cue=900))
