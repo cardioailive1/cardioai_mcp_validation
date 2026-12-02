@@ -326,3 +326,48 @@ per-exam WMA reference availability is known, obtain separately the
 evaluable abnormal/normal denominators for WMA and each LAD/RCA/LCx/global
 endpoint (not just total patient-days), then re-estimate power with
 clinical sign-off. Do not score wall motion before the gate passes.
+
+
+### Clarification and non-mutating follow-up (2026-12-02)
+
+The current 1,500 index-day \`echo_analytic\` was **deliberately not
+rebuilt after the successful EIMS LV volume feasibility work**.
+Its unpopulated \`ref_*\` fields are also expected with
+\`echo_wm.enabled: false\`. The absence of the work-table
+\`echo_wm_reference\` is a missing build artifact, not evidence that
+Mayo has no corresponding source measurements. **Do not present
+the current saved \`ref_*\` nulls as a failure of source coverage**.
+
+The next investigation is intentionally **upstream of the cohort
+builder**, yet remains limited to *the existing held-out cohort's
+index dates* for meaningful feasibility counts:
+
+1. \`echo_wm_training/eims_note_gap_audit.py\` checks whether
+   \`FACT_ECHO_TEST.ECHO_NOTE\` is populated on exactly one EIMS
+   source test and whether its text has broad WMA/quality/indication
+   cues; no note text is exported.
+2. New \`echo_wm_training/eims_structured_wm_audit.py\`
+   checks \`FACT_ECHO_RESULTS\` on that test's **exact FPK**,
+   with EIMS \`ROW_SOURCE_ID=12315\` on BOTH fact tables,
+   using the DIM result-type names to identify possible
+   numeric WMSI, nonindex wall-motion, and segmental
+   results. It returns dictionary metadata (names and descriptions,
+   without patient counts or values) and a single, mutually exclusive,
+   suppression-guarded source-coverage partition.
+3. Both are evidence of *potential source availability only*.
+   No existing DICOM accession/study correspondence is certified
+   merely by using \`ECHO_TEST_FPK\`, and no report parser output
+   is presumed clinically independent or adjudicated.
+4. These two queries and synthetic tests are committed for MCP execution
+   with instructions in \`RUNBOOK_ECHO_WM.md\`, but source-level
+   audit results **are not yet available**. Cohort columns, thresholds,
+   EIMS source-integration status and locks remain unchanged.
+
+If these source audits find plausible WMA information, the next
+gate is clinical review of which actual label types are sufficient
+for the WMA, territory and global-hypokinesis endpoints and how
+they are linked to model DICOM exams, with positive/negative
+denominators for power planning. If source reports and structured
+results do not yield clinically acceptable references, an approved
+cardiologist-reading workflow will be necessary. Clinical sign-off
+remains pending.
