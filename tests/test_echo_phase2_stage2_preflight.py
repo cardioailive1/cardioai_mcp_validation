@@ -58,7 +58,7 @@ def test_conservative_overlay_does_not_promote_same_day_other_source():
     assert values.loc[3, "lv_end_diastolic_volume"] == 115.
     assert pd.isna(values.loc[4, "lv_end_diastolic_volume"])
     assert summary.patient_days.tolist() == [2, 2]
-    assert base.loc[0, "lv_end_diastolic_volume"] is None
+    assert pd.isna(base.loc[0, "lv_end_diastolic_volume"])
 
 
 def test_overlay_preserves_saved_value_even_when_candidate_differs():
