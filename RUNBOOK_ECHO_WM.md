@@ -2871,3 +2871,37 @@ disclosure review. If still suppressed, stop seeking finer
 counts; escalate the label source/matching question to the
 clinical advisors. This does not authorize rebuilding or
 modifying \`echo_analytic\`.
+
+
+### 2026-12-02 — begin next echo validation stage without DICOMs
+
+Mayo de-identified echo images have not yet been delivered. Their
+absence blocks **model inference, exact DICOM-to-EIMS exam matching
+and image-based adjudication**, not all engineering preparation.
+No causal claim is made that image delivery explains sparse
+structured ECHO_NOTE/WMSI source results.
+
+See **docs/ECHO_PHASE2_STAGE2_PREPARATION.md** for the immediate
+read-only in-memory EIMS-first next-stage checklist. It stages
+a *stricter than previous* policy: one EIMS source FPK AND no other
+same-day source TTE; it withholds review cases and preserves existing
+cohort values. Only a signed clinical decision can authorize the
+eventual production policy, actual CohortBuilder modification,
+controlled rebuild and re-lock. It reports all 27 completeness
+elements in an in-memory scenario plus explicit outstanding
+clinical, image crosswalk and wall-motion reference gates.
+No table creation, image scoring, cohort lock or external export
+is triggered by this preflight.
+
+After corporate merge + fast-forward, run:
+
+\`\`\`bash
+python -m pytest -q tests/test_echo_eims_first_extractor.py tests/test_echo_phase2_stage2_preflight.py
+\`\`\`
+
+Full fresh IPython invocation and privacy caveats are in the
+linked preparation document. The new tests and staged
+BigQuery queries have **not** yet been executed in the
+Mayo workspace. The global \`VALIDATION_RUNBOOK.md\`
+**Step 2** refers to schema mapping and is distinct
+from this echo-specific post-feasibility preparation.
