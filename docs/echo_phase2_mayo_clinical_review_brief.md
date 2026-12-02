@@ -1,0 +1,106 @@
+# Echo Phase 2 — Mayo clinical examination identity decision brief
+
+**Prepared:** December 2, 2026  
+**Study:** CA-AGENTS-VAL-PHASE2  
+**Status:** **DRAFT — decision requested; not clinically approved**  
+**Disclosure:** This document intentionally contains no patient identifiers, unsuppressed small-cell statistics, or unapproved examination-level evidence. Add quantitative exhibits only after Mayo's cumulative disclosure review.
+
+## 1. Decision sought
+
+Confirm whether a narrowly defined subset of conventional transthoracic echocardiograms (TTEs) recorded in EIMS and Epic can be treated as **two source representations of the same physical examination**. If not, establish how to distinguish true repeated acquisitions, separate examinations, and unresolved records. Define the evidence, clinician adjudication, method hierarchy, and source policy needed **before** incorporating EIMS LVEDV/LVESV results into a new version of the saved Echo cohort.
+
+**No approval is being presumed.** The saved cohort, thresholds, examination-selection policy, reference locks and model scoring remain unchanged.
+
+## 2. Background and observed evidence
+
+The original conservative EIMS overlay excludes source-conflicted patient-days. A read-only investigation found that many EIMS and Epic tests recorded for the same saved patient/index-day share a very close performed timestamp, even when accession, order/procedure, and encounter identifiers are unequal.
+
+An additional hypothesis test found a highly consistent recorded-time relationship:
+
+**Epic recorded performed datetime = EIMS recorded performed datetime truncated down to the minute.**
+
+This strongly motivates cross-system examination-identity review, but **cannot by itself prove physical exam identity**. It is not yet established whether the timestamps represent acquisition time, a shared administrative event, or an ingestion transformation.
+
+The provisional read-only crosswalk applies restrictive conditions to generate *adjudication candidates*, not approved matches. In its local what-if comparison, LVESV completeness improves meaningfully but remains below the existing target. LVEDV completeness is disclosure-suppressed and must not be assumed to have failed or passed.
+
+**Quantitative evidence:** Candidate counts, exact completeness, incremental LV volumes, rare exception counts, and any combination of these tables are **held for separate Mayo disclosure clearance**. The current program reports use a local small-cell/complementary screen, not an authorization to distribute data.
+
+## 3. Technical selection currently proposed for clinical review
+
+The unapproved rule considers a pair only when **all** conditions hold:
+
+1. Same patient and saved index date, with one conventional EIMS TTE and exactly one conventional **Epic** TTE (ROW_SOURCE_ID 47918). EIMS ROW_SOURCE_ID 12315.
+2. Unique EIMS and Epic ECHO_TEST_FPKs, with the EIMS FPK tied to staged EIMS measurements and their source provenance.
+3. No additional same-day conventional TTE source records competing for that patient/day.
+4. Both recorded test descriptions pass the conventional-TTE lexical filter; limited/focused cannot be paired with a full or unspecified examination. This is **only a text screen**, not clinical equivalence.
+5. Epic ECHO_PERFORMED_DTM exactly equals EIMS ECHO_PERFORMED_DTM floored to the minute.
+
+A pair passing these conditions is **PROVISIONAL_ADJUDICATION_CANDIDATE**, **not confirmed same exam**. Timestamp exceptions, missing metadata, other-source records, differing scope, and multiple studies remain withheld. If a matching recorded timestamp occurs in two physical studies, the clinical adjudicator—not the timestamp rule—must resolve it.
+
+## 4. Specific decisions requested from Mayo
+
+| Decision topic | Questions / required evidence | Requested outcome |
+|---|---|---|
+| Timestamp semantics | Do both ECHO_PERFORMED_DTM fields refer to the same acquisition/workflow event? Is the apparent minute truncation performed by Epic, EIMS, ingestion, or a shared upstream system? | Documented source-system interpretation |
+| Cross-system identifiers | Are EIMS and Epic accession, ORDER_PROC_ID and ENCOUNTER_NUMBER values drawn from different namespaces? Is there an authoritative order or exam crosswalk? | Verified mapping hierarchy or statement that none exists |
+| Multiple records | Which records are duplicate documentation, repeat acquisitions because of inadequate quality, and actually distinct clinical TTE studies? | Clinician-approved exam-level adjudication criteria |
+| Image identity | How does each ECHO_TEST_FPK map to DICOM StudyInstanceUID, series and acquisition time? Which actual study is accepted? | Verified EIMS/Epic-to-DICOM linkage |
+| TTE type / quality | Are the source descriptions clinically equivalent? How should limited, focused, rejected, repeated or incomplete exams be handled? | Explicit scope and quality acceptance rule |
+| Measurements | For an accepted physical examination, may previously missing LVEDV and LVESV be supplied by EIMS explicit-mL measurements? Is the provisional biplane → 3D → single-plane hierarchy acceptable? | Signed unit/method/source precedence decision |
+| Model exceptions | What model-specific completeness or label exceptions are valid, including imaging and wall-motion limitations pending Mayo data? | Signed model-by-model exception register |
+| Governance | Which signatures are required before writing a separate cohort version, locking a reference set or running model validation? | Approved protocol and sign-off owners |
+
+## 5. Restricted MCP review materials
+
+The review packet builder produces an **in-memory** review queue for all EIMS-plus-other-source cases, with both provisional candidates and exceptions. It contains patient/index-day keys, source test FPKs, source IDs, recorded exam times, descriptions, screening disposition, and **boolean** indicators that an eligible numeric LV volume could fill a saved missing value. It does **not** place raw volume measurements in the reviewer queue.
+
+The following are private and remain **inside authorized Mayo MCP**:
+
+- Case-level adjudication queue, including exceptions and competing-study situations.
+- EIMS/Epic test record pair evidence and exact screening reason tallies.
+- Saved-versus-conservative-versus-provisional LVEDV/LVESV impacts and completeness details.
+- Signed timestamp offset, minute-boundary, source provenance and same-source repeat-record diagnostics, when clinical review requires them.
+
+Clinical decisions should distinguish:
+
+| Clinical disposition | Consequence |
+|---|---|
+| **Confirmed same physical examination** | Document crosswalk evidence and accepted DICOM study before considering measurements |
+| **Repeat acquisition during one assessment** | Preserve each acquisition and have a clinician select the accepted imaging/measurements |
+| **Confirmed separate examinations** | Retain distinct examinations; no source merge |
+| **Unresolved** | Withhold measurements pending additional evidence |
+
+For each adjudicated case, the reviewer should record the disposition, accepted examination/study identifier (if any), evidence, reviewer, review date, and rationale. The decision fields in the generated queue are **blank by design**.
+
+## 6. Approval gates and next actions
+
+**Before any data change:**
+
+- Confirm source-system timestamps and identifier namespaces with Mayo data stewards.
+- Receive the remaining DICOM/image data and verify image linkage to the proposed records.
+- Clinically adjudicate a documented sample covering provisional candidates **and** timestamp exceptions, competing studies, and potential repeats; review how the method would behave outside this saved cohort.
+- Record signed policy for source selection, repeat acquisitions, accepted TTE scope, EIMS volume method hierarchy, and model-specific exceptions.
+- Complete cumulative disclosure review of any aggregate tables proposed for distribution.
+- Preserve the original cohort. After authorization, build a **new, separately named cohort version** using approved, tested selection logic and validate it against the saved version.
+
+**Still withheld:** wall-motion reference adjudication, DICOM-linked model image validation, locking the validation reference and scoring agent/model outputs.
+
+The existing create-only versioned cohort workflow currently implements the **conservative** single-EIMS-only selection rule. It must **not** be assumed to implement or authorize this provisional cross-source policy.
+
+## 7. Decision record (to be completed by Mayo)
+
+| Required decision | Outcome / conditions | Reviewer / signed record |
+|---|---|---|
+| Timestamp semantics and source crosswalk | Pending | Pending |
+| Same physical study vs repeat acquisition policy | Pending | Pending |
+| EIMS volume measurement precedence | Pending | Pending |
+| DICOM study crosswalk and clinical image identity | Pending | Pending |
+| Model-specific completeness exceptions | Pending | Pending |
+| Authorization for separate versioned cohort build | **Not authorized** | Pending |
+| Authorization for model validation scoring | **Not authorized** | Pending |
+
+**Requested meeting outcome:** Mayo confirms the evidence required for an acceptable examination crosswalk, determines which decisions require clinician adjudication, and identifies owners for the source, imaging, and exception approvals. No immediate change to the cohort is requested.
+
+---
+
+**Internal implementation reference:** The in-memory packet is generated using the helper under echo_wm_training/eims_mayo_review_packet.py. Its safe-shaped summaries are not automatically releasable; the restricted case queue must not be sent outside Mayo MCP.
