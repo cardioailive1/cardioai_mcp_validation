@@ -389,6 +389,81 @@ provisional cross-source overlay. It is not covered by that approval gate.
 python -m pytest -q tests/test_eims_mayo_review_packet.py
 ```
 
+## Opt-in provisional EIMS–Epic cohort (unapproved staging only)
+
+To progress Step 1 development before a signed Mayo clinical decision,
+the provisional crosswalk may be materialized as a **separate, explicitly
+unapproved staging table** for internal comparisons. This is **not** the
+clinically approved versioned Echo cohort and must **not** be used for model
+scoring, reference locking, final study output, or external distribution.
+
+The original `echo_analytic` remains unchanged. The approved version
+workflow (`save_versioned_echo_cohort`) retains its signed-record
+requirement; it does **not** accept the provisional crosswalk.
+
+After pulling `validation/echo-wm-mcp`, run these tests in MCP:
+
+```bash
+python -m pytest -q tests/test_echo_phase2_provisional_crosswalk_cohort.py \
+  tests/test_eims_provisional_crosswalk.py \
+  tests/test_echo_phase2_versioned_cohort.py
+```
+
+**Step A: Read-only preview** (first; inspect status and safe-shaped
+aggregates but do not share values outside MCP without cumulative
+disclosure approval):
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.phase2_provisional_crosswalk_cohort import (
+    preview_provisional_echo_cohort,
+    save_provisional_echo_cohort,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+draft = preview_provisional_echo_cohort(eng, study, expected_n=1500)
+
+print(draft.status)  # PROVISIONAL_NOT_CLINICALLY_ADJUDICATED
+print(draft.readiness.to_string(index=False))
+print(draft.safe_candidate_summary.to_string(index=False))
+print(draft.safe_completeness.loc[
+    draft.safe_completeness.element.isin([
+        "lv_end_diastolic_volume", "lv_end_systolic_volume"
+    ])
+].to_string(index=False))
+```
+
+**Step B: Create a separate provisional table** only when the test suite
+and preview passed. This is an explicit user opt-in to a nonvalidated
+development artifact, *not* an assertion of signed clinical approval:
+
+```python
+target = "echo_analytic_phase2_eims_epic_provisional_v1"
+saved_target = save_provisional_echo_cohort(
+    eng, study, draft, target=target, acknowledge_unapproved=True,
+)
+print("Created provisional staging cohort:", saved_target)
+```
+
+Do not call the save function with `acknowledge_unapproved=True` until
+you are authorized to create internal staging data in the Mayo workspace.
+The engine uses create-only `write_table_new` (`WRITE_EMPTY` for BigQuery),
+checks that the target does not already exist, compares the saved baseline
+with the preview, rejects changes to non-volume fields or existing values,
+verifies readback, and rechecks the source after writing. It refuses to
+overwrite any existing version. If v1 already exists, investigate before
+choosing a new number rather than changing/replacing that table.
+
+**Development state:** Building this provisional table is not equivalent
+to completing clinical Step 1 or reaching a validation-ready cohort. Mayo
+must still approve source-to-examination identity, repeated-acquisition
+selection, method precedence, DICOM linkage, model-specific exceptions
+and disclosure before the policy can be used as a signed clinical version.
+Once those decisions are made, implement the approved rules in the
+separate signed version workflow and compare against the preserved original.
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
@@ -427,7 +502,7 @@ The version is **not** an adjudicated or locked reference standard. EIMS-to-DICO
 ## Tests
 
 ```bash
-python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py tests/test_eims_timestamp_consistency.py tests/test_eims_provisional_crosswalk.py tests/test_eims_mayo_review_packet.py
+python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py tests/test_eims_timestamp_consistency.py tests/test_eims_provisional_crosswalk.py tests/test_eims_mayo_review_packet.py tests/test_echo_phase2_provisional_crosswalk_cohort.py
 ```
 
 These synthetic tests cover source conflicts, preservation of all existing data, small-cell suppression, expected cohort size, create-only behavior, stale-source rejection, and failure without approval.
