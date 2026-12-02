@@ -68,7 +68,7 @@ def test_privacy_gate_safely_displays_synthetic_aggregates():
 @pytest.mark.parametrize("change", [
     dict(missing_wall_motion_with_cue=5),
     dict(missing_wall_motion_with_note=695),  # 700 - 695 = 5
-    dict(sole_eims_with_note=1400),  # single EIMS with no note=4
+    dict(sole_eims_test_days=704, sole_eims_with_note=700),  # no note=4
     dict(baseline_missing_clinical_indication=1499,
          missing_clinical_indication_with_note=700,
          missing_clinical_indication_with_cue=0),

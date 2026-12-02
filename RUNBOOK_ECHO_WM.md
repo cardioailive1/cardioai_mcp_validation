@@ -2724,3 +2724,90 @@ assumptions are provided for those endpoints.
 Do not enable echo_wm, change required/optional flags, rebuild
 echo_analytic, score, or claim a reference gate passed before the
 signed decision and validated examination linkage.
+
+
+### 2026-12-02 source-level wall-motion investigation (NO cohort rebuild)
+
+**Why these steps:** Read-only validation reported \`ref_wma\`, territory,
+global-hypokinesis and WMSI = 0 in the *current saved cohort*, and
+\`{work}.echo_wm_reference\` does not exist. The expected reference
+extractor is disabled. These are **implementation/status findings**,
+not a source-availability conclusion. Do not treat zero saved reference
+columns as evidence that Mayo has no usable wall-motion measurements.
+
+Two separate read-only source audits now test what may be present
+behind the cohort:
+
+- \`echo_wm_training/eims_note_gap_audit.py\` — on exactly one EIMS
+  index-day source \`FACT_ECHO_TEST.ECHO_TEST_FPK\`, determine
+  \`ECHO_NOTE\` availability and textual **keyword cues**. The
+  missing-field intersections refer to the *old* cohort only;
+  they are not newly generated \`ref_wma\` values.
+- \`echo_wm_training/eims_structured_wm_audit.py\` — source EIMS
+  \`ROW_SOURCE_ID=12315\` on both \`FACT_ECHO_TEST\` and
+  \`FACT_ECHO_RESULTS\`, exact test FPK join, exactly one EIMS source
+  test per index-day, with result-type metadata + one mutually
+  exclusive, suppression-guarded summary of **named** WMSI,
+  nonindex WMA and possible segmental findings. The metadata list
+  reports no patient counts or result values. Note that a day with
+  exactly one EIMS test **may still have an additional Epic echo**;
+  exam/DICOM identity still must be verified.
+
+**These source audits never populate \`echo_wm_reference\` or
+\`echo_analytic\`, change target thresholds, enable the modality,
+choose clinical normal/abnormal labels, or modify the cohort lock.**
+The category names indicate source *candidates*, not accepted
+clinical wall-motion endpoints or physician-adjudicated references.
+
+After merging the fork branch into the corporate \`echo-wm-mcp\` branch:
+
+\`\`\`bash
+git pull --ff-only
+python -m pytest -q \
+  tests/test_echo_eims_note_gap_audit.py \
+  tests/test_echo_eims_structured_wm_audit.py \
+  tests/test_echo_wall_motion_gate_readiness.py
+\`\`\`
+
+Fresh IPython inside the Mayo Cloud PC:
+
+\`\`\`python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.eims_note_gap_audit import run_eims_note_gap_audit
+from echo_wm_training.eims_structured_wm_audit import (
+    run_eims_structured_wm_audit,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+
+note_coverage = run_eims_note_gap_audit(eng, study)
+print("\nEIMS SOURCE ECHO_NOTE AVAILABILITY (NOT CLINICAL LABELS)")
+print(note_coverage.to_string(index=False))
+
+result_types, structured_summary = run_eims_structured_wm_audit(eng, study)
+print("\nSTRUCTURED WALL-MOTION RESULT TYPE METADATA")
+print("Matching result types:", len(result_types))
+print(result_types.head(40).to_string(index=False))
+
+print("\nEIMS STRUCTURED WALL-MOTION SOURCE CANDIDATES")
+print(structured_summary.to_string(index=False))
+\`\`\`
+
+The source-result lookup and synthetic tests have NOT been executed
+in MCP as of this commit. Review the outputs together with previously
+released aggregate figures to avoid disclosing complementary small
+cells. If type metadata is extensive, inspect it locally in the
+Cloud PC; do not export patient-level source rows.
+
+**Interpretation after execution:** Source-note availability and
+structured result-name presence show where an independent clinical
+reference reading *might* be possible, but do not certify
+\`ref_wma\`, LAD/RCA/LCx territory, global hypokinesis, WMSI
+or image-exam linkage. Source test FPK identifies the clinical
+source exam; an additional verified bridge to the exact DICOM study
+is required. Positive/negative adjudicated reference denominators
+and endpoint-specific power remain unknown until clinical review
+and sign-off. If the underlying source is insufficient, obtain an
+approved physician-reading plan rather than reducing the hard gate.
