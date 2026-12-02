@@ -19,6 +19,9 @@ from .cohort_extraction_preview import (
     suppress_completeness_comparison,
 )
 from .eims_first_extractor import run_eims_first_extraction_preview
+from .phase2_eims_diagnostics import (
+    EimsOverlayDiagnostics, diagnose_phase2_eims_overlay,
+)
 from .phase2_stage2_preflight import (
     phase2_nonimage_readiness, prepare_phase2_eims_overlay,
     suppress_phase2_exam_policy,
@@ -40,6 +43,7 @@ class EchoPhase2VersionPreview:
     safe_completeness: pd.DataFrame
     safe_exam_policy: pd.DataFrame
     readiness: pd.DataFrame
+    eims_diagnostics: EimsOverlayDiagnostics = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -129,6 +133,9 @@ def prepare_versioned_echo_cohort(
         raise ValueError("Non-image cohort readiness checks failed")
 
     allowed, exam_counts = prepare_phase2_eims_overlay(baseline, candidates)
+    diagnostics = diagnose_phase2_eims_overlay(
+        baseline, candidates, small_cell=small_cell,
+    )
     report, expanded = compare_echo_completeness(load_cohort("echo"), baseline, allowed)
     if not _same_keys_in_order(baseline, expanded):
         raise ValueError("Overlay reordered or changed the cohort identity")
@@ -154,6 +161,7 @@ def prepare_versioned_echo_cohort(
         safe_completeness=safe,
         safe_exam_policy=safe_exams,
         readiness=readiness,
+        eims_diagnostics=diagnostics,
     )
 
 
