@@ -217,6 +217,32 @@ def test_only_locally_screened_public_aggregates_require_disclosure_review():
         assert len(subset) == 1
 
 
+def test_small_incremental_gain_is_suppressed_against_previous_scenario(monkeypatch):
+    import echo_wm_training.eims_provisional_crosswalk as module
+    base, staged, timing = _inputs()
+
+    # Simulate baseline-vs-provisional values independently passing their
+    # local suppression test. A small crosswalk-only difference must
+    # still be masked to prevent reconstruction from previous reports.
+    original_suppress = module.suppress_completeness_comparison
+    def permissive(_report, *, cohort_size, small_cell):
+        assert cohort_size == len(base)
+        return pd.DataFrame([
+            {
+                "element": name, "before_pct": 20.0, "after_pct": 40.0,
+                "change_pp": 20.0, "after_gap_to_target_pp": -50.0,
+                "status": "BELOW TARGET",
+            }
+            for name in ("lv_end_diastolic_volume", "lv_end_systolic_volume")
+        ])
+    monkeypatch.setattr(module, "suppress_completeness_comparison", permissive)
+    result = prepare_provisional_echo_crosswalk(base, staged, timing, small_cell=11)
+    assert (result.safe_completeness.status == "SUPPRESSED").all()
+    assert result.safe_completeness.after_pct.isna().all()
+    assert result.safe_completeness.change_pp.isna().all()
+    monkeypatch.setattr(module, "suppress_completeness_comparison", original_suppress)
+
+
 def test_runner_reuses_staged_extract_and_does_not_write(monkeypatch):
     import echo_wm_training.eims_provisional_crosswalk as module
     base, staged, timing = _inputs()
