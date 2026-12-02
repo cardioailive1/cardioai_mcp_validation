@@ -24,7 +24,8 @@ from .eims_provisional_crosswalk import (
 )
 from .phase2_stage2_preflight import phase2_nonimage_readiness
 from .phase2_versioned_cohort import (
-    _same_keys_in_order, _verify_version, _verify_original_unchanged,
+    _key_ordered, _same_keys_in_order, _verify_version,
+    _verify_original_unchanged,
 )
 
 _STUDY = "CA-AGENTS-VAL-PHASE2"
@@ -155,8 +156,10 @@ def save_provisional_echo_cohort(
     latest = eng.read_table("echo_analytic")
     _verify_original_unchanged(preview.baseline, latest)
     _verify_version(latest, preview.version)
-    if not _same_keys_in_order(latest, preview.overlay):
-        raise ValueError("Staging overlay changed saved patient-day ordering")
+    latest_keys = _key_ordered(latest)[_KEYS]
+    overlay_keys = _key_ordered(preview.overlay)[_KEYS]
+    if not latest_keys.equals(overlay_keys):
+        raise ValueError("Staging overlay changed saved patient-day identities")
     _, expanded = compare_echo_completeness(
         load_cohort("echo"), latest, preview.overlay,
     )
