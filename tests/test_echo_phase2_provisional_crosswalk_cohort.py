@@ -172,6 +172,41 @@ def test_readback_row_order_not_assumed():
     ).endswith("_v2")
 
 
+def test_equivalent_numeric_patient_id_dtypes_do_not_block_staging():
+    # BigQuery and the staged overlay may use differing integer/nullable/
+    # numeric pandas dtypes for identical patient identifiers. Exact
+    # one-to-one identity must still pass without string/fuzzy matching.
+    base, preview = _preview()
+    preview.overlay["person_id"] = preview.overlay["person_id"].astype("float64")
+    engine = MemoryEngine(base)
+    saved = save_provisional_echo_cohort(
+        engine, STUDY, preview, acknowledge_unapproved=True,
+    )
+    assert saved == DEFAULT_STAGING_NAME
+    assert engine.write_count == 1
+    pd.testing.assert_frame_equal(engine.tables["echo_analytic"], base)
+
+
+def test_changed_or_duplicate_overlay_patient_keys_rejected_before_write():
+    base, preview = _preview()
+    preview.overlay.loc[0, "person_id"] = 999999
+    engine = MemoryEngine(base)
+    with pytest.raises(ValueError, match="patient-day identities"):
+        save_provisional_echo_cohort(
+            engine, STUDY, preview, acknowledge_unapproved=True,
+        )
+    assert engine.write_count == 0
+
+    base, preview = _preview()
+    preview.overlay.loc[1, "person_id"] = preview.overlay.loc[0, "person_id"]
+    engine = MemoryEngine(base)
+    with pytest.raises(ValueError, match="duplicate patient-day"):
+        save_provisional_echo_cohort(
+            engine, STUDY, preview, acknowledge_unapproved=True,
+        )
+    assert engine.write_count == 0
+
+
 def test_multiple_duplicate_saved_keys_and_different_sizes_rejected():
     base, _ = _preview()
     cbase, stage, timing = _inputs()
