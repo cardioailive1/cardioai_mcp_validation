@@ -117,10 +117,15 @@ def _prepare_tests(
 def _pair_evidence(eims: pd.Series, other: pd.Series, max_seconds: int) -> dict:
     acc_a, acc_b = eims["accession_number"], other["accession_number"]
     ord_a, ord_b = eims["order_proc_id"], other["order_proc_id"]
-    shared_acc = acc_a is not None and acc_b is not None and acc_a == acc_b
-    shared_ord = ord_a is not None and ord_b is not None and ord_a == ord_b
-    different_acc = acc_a is not None and acc_b is not None and acc_a != acc_b
-    different_ord = ord_a is not None and ord_b is not None and ord_a != ord_b
+    # Pandas may turn missing identifiers into NaN/pd.NA after mapping
+    # and DataFrame construction. Neither is the same as Python None:
+    # NaN != NaN must not become evidence of different examinations.
+    have_acc = pd.notna(acc_a) and pd.notna(acc_b)
+    have_ord = pd.notna(ord_a) and pd.notna(ord_b)
+    shared_acc = bool(have_acc and acc_a == acc_b)
+    shared_ord = bool(have_ord and ord_a == ord_b)
+    different_acc = bool(have_acc and acc_a != acc_b)
+    different_ord = bool(have_ord and ord_a != ord_b)
     when_a, when_b = eims["exam_datetime"], other["exam_datetime"]
     delta = (
         abs((when_a - when_b).total_seconds())
