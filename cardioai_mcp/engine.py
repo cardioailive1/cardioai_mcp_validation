@@ -73,6 +73,10 @@ class Engine:
         """Save a DataFrame as {work}.name (replacing it); returns the full name."""
         raise NotImplementedError
 
+    def write_table_new(self, df: pd.DataFrame, name: str) -> str:
+        """Atomically create a new work table; fail if it already exists."""
+        raise NotImplementedError
+
     def read_table(self, name: str) -> pd.DataFrame:
         """A saved table ({work}.name, or a full name) or a pipeline view, as a DataFrame."""
         for full in ((name,) if "." in name else (self.work_name(name), name)):
@@ -128,6 +132,11 @@ class SparkEngine(Engine):
     def write_table(self, df: pd.DataFrame, name: str) -> str:
         full = self.work_name(name)
         self.spark.createDataFrame(df).write.mode("overwrite").saveAsTable(full)
+        return full
+
+    def write_table_new(self, df: pd.DataFrame, name: str) -> str:
+        full = self.work_name(name)
+        self.spark.createDataFrame(df).write.mode("errorifexists").saveAsTable(full)
         return full
 
     def save_view(self, view: str, name: Optional[str] = None) -> str:
@@ -291,6 +300,17 @@ class BigQueryEngine(Engine):
         self.client.load_table_from_dataframe(df, self._api_name(full), job_config=cfg, location=self.location).result()
         return full
 
+    def write_table_new(self, df: pd.DataFrame, name: str) -> str:
+        from google.cloud import bigquery
+        full = self.render(self.work_name(name))
+        cfg = bigquery.LoadJobConfig(
+            write_disposition="WRITE_EMPTY", create_disposition="CREATE_IF_NEEDED"
+        )
+        self.client.load_table_from_dataframe(
+            df, self._api_name(full), job_config=cfg, location=self.location
+        ).result()
+        return full
+
     def save_view(self, view: str, name: Optional[str] = None) -> str:
         full = self.render(self.work_name(name or view))
         self._run(f"CREATE OR REPLACE TABLE {full} AS SELECT * FROM {view}")
@@ -347,6 +367,15 @@ class DuckDBEngine(Engine):
         self.con.register("_df_in", df)
         self.con.execute(f"CREATE OR REPLACE TABLE {full} AS SELECT * FROM _df_in")
         self.con.unregister("_df_in")
+        return full
+
+    def write_table_new(self, df: pd.DataFrame, name: str) -> str:
+        full = self.work_name(name)
+        self.con.register("_df_in", df)
+        try:
+            self.con.execute(f"CREATE TABLE {full} AS SELECT * FROM _df_in")
+        finally:
+            self.con.unregister("_df_in")
         return full
 
     def save_view(self, view: str, name: Optional[str] = None) -> str:
