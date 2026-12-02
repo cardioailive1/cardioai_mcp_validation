@@ -416,3 +416,108 @@ examination, class-specific evaluable counts and power
 assessment. The source audit has not altered cohort
 construction, reference tables, requirements or validation
 cohort lock.
+
+
+### Executed compact EIMS WMSI source audit (2026-12-02)
+
+The Mayo Cloud PC BigQuery query was corrected to propagate
+\`result_label\` into \`candidate_rows\`; it then successfully
+returned the following suppression-reviewed broad aggregate:
+
+- Saved cohort index-days: **1,500**
+- Index-days with exactly one EIMS source-test FPK and an explicit
+  numeric (1–4) **rest/generic** WMSI result: **341 / 1,500
+  (22.73%)**
+- Other index-days without a qualifying uniquely linked
+  rest/generic WMSI result under this query: **1,159 / 1,500
+  (77.27%)**
+
+These are **source-level feasibility categories**, not populated
+\`echo_analytic.ref_wma\`, not a physician-adjudicated abnormal WMA
+reference, and not a confirmed DICOM matching rate. They do not
+establish absence of WMA data among the 1,159 non-qualifying days.
+The earlier DIM dictionary search surfaced eight WMA-related
+result-type names, principally WMSI and regional wall-motion
+*timing*, not verified segmental clinical labels. WMSI alone
+does not yield validated LAD/RCA/LCx territory labels.
+
+**Next upstream check:** run the compact
+\`run_eims_note_gap_audit(eng, study, report_style="compact")\` to
+measure narrative report availability from the unique EIMS
+source examination. Report text or keyword presence is not
+a clinical reference; later clinical approval and exact image
+identity matching remain mandatory. Do not modify or rebuild
+the saved \`echo_analytic\` yet.
+
+
+### Executed compact EIMS ECHO_NOTE source audit (2026-12-02)
+
+The Mayo Cloud PC compact audit \`run_eims_note_gap_audit(...,
+report_style="compact")\` successfully returned:
+
+- Saved cohort: **1,500** index-days
+- Exactly-one-EIMS-source-test FPK with populated
+  \`FACT_ECHO_TEST.ECHO_NOTE\`: **180/1,500 (12.00%)**
+- Other days without a qualifying uniquely linked EIMS source
+  note: **1,320/1,500 (88.00%)**
+
+Together with the previously executed same-cohort resting/generic
+structured EIMS WMSI source audit (**341/1,500, 22.73%**),
+the union of these two **potential source channels** is bounded
+between 341 and 521 index-days (22.73–34.73%). The
+actual overlap has **not** been measured and the lower/upper
+bounds are arithmetic, not observed combined coverage.
+
+**Scope restrictions:** This is not total echo-note availability
+across all Mayo source systems. In particular, Epic or other
+source notes on the same date must not be silently assigned
+to an EIMS examination; Mayo has confirmed that separate
+echo exams can occur on one day. These reports are not
+clinically adjudicated reference labels and WMSI is not
+equivalent to territory/global-hypokinesis labels.
+
+**Decision implication:** Do not infer wall-motion endpoint
+feasibility or power from the two candidate source counts.
+Provide these documented findings to clinical lead Sampson
+and seek a definitive reference-reading/mapping plan:
+confirm any additional authoritative and exam-linked
+narrative/structured source, adjudication protocol, matching
+to model DICOM studies, acceptable target sample sizes by
+normal/abnormal and regional class, and whether additional
+cardiologist reading is required. This is upstream investigation
+only. \`echo_analytic\`, cohort builder, acceptance targets,
+locked cohort and validation scoring remain unchanged.
+
+
+### 2026-12-02 nonimage Step 2 preparation while echo DICOM delivery is pending
+
+The study team expects additional Mayo image data for the echo models;
+a mismatch between available structured source records and
+image-derived references is **a hypothesis, not yet an established
+cause**. The saved analytic cohort still has NOT been rebuilt,
+and its existing \`ref_*\` nulls are not source-coverage evidence.
+
+To avoid blocking unrelated validation engineering, a separate,
+read-only \`echo_wm_training/phase2_stage2_preflight.py\`
+has been staged on the fork. Its sole purpose is to prepare
+a strict **in-memory EIMS-first cohort volume what-if** and
+a nonimage readiness checklist. It:
+- requires an EIMS-only, single-FPK source exam (for now);
+  withholds same-day Epic+EIMS and other ambiguous exams;
+- keeps pre-existing cohort LV volumes untouched, even if an
+  EIMS candidate disagrees;
+- checks saved index-day cardinality, numeric expert EF,
+  adult age and sex as status-only checks;
+- compares original 27-element completeness without writing
+  a cohort table or changing requirements;
+- marks signed model-specific EIMS selection/exception policy,
+  matching to actual DICOM studies, adjudicated WMA/territory
+  references and scoring authorization as explicitly **PENDING**.
+
+An echo-specific execution guide with the synthetic test
+command and fresh Cloud PC IPython snippet is committed as
+\`docs/ECHO_PHASE2_STAGE2_PREPARATION.md\`. These newly
+committed tests and code have **not** been run against Mayo
+yet; do not claim an approved or completed rebuild, a signed
+clinical exception, or a scored endpoint. Post-delivery
+exam matching and clinical sign-off remain hard gates.
