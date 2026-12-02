@@ -7,7 +7,6 @@ Patient-level and exact-count frames stay inside Mayo MCP.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -56,6 +55,10 @@ def _text(value) -> str | None:
         return None
     result = " ".join(str(value).split()).casefold()
     return result or None
+
+
+def _id(value) -> str | None:
+    return None if pd.isna(value) else str(value).strip() or None
 
 
 def _id(value) -> str | None:
@@ -234,10 +237,14 @@ def diagnose_eims_timestamp_consistency(
             "metric": metric, "orientation": category,
             "patient_days": int(counts.get(category, 0))
         } for category in _ORIENTATION)
+    # Normalize missing provenance first so the unknown group reconciles.
+    source_frame = detailed[["other_source_id"]].copy()
+    source_frame["other_source_id"] = source_frame.other_source_id.map(
+        lambda value: _id(value) or "unknown"
+    )
     private_source = _tally(
-        detailed, "other_source_id",
-        tuple(sorted(set(detailed.other_source_id.dropna().astype(str))))
-        + (("unknown",) if detailed.other_source_id.isna().any() else ()),
+        source_frame, "other_source_id",
+        tuple(sorted(source_frame.other_source_id.unique())),
     ) if not detailed.empty else pd.DataFrame(
         columns=["other_source_id", "patient_days"]
     )
