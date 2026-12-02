@@ -270,6 +270,69 @@ Regression tests:
 python -m pytest -q tests/test_eims_timestamp_consistency.py
 ```
 
+## Provisional EIMS–Epic examination crosswalk: read-only what-if
+
+This is an **unapproved adjudication candidate list**, not a clinically confirmed examination crosswalk. The previously observed Epic-to-EIMS minute-truncation pattern is a *hypothesis to test*, not permission to merge exams or measurements. Existing conservative source-selection logic remains unchanged.
+
+Inside the Mayo Cloud PC, after pulling the current `validation/echo-wm-mcp` branch:
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.eims_provisional_crosswalk import (
+    run_provisional_echo_crosswalk,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+crosswalk = run_provisional_echo_crosswalk(eng, study)
+
+# Locally suppressed candidate counts and 27-field WHAT-IF comparison.
+# DISCLOSURE_REVIEW_REQUIRED still needs cumulative Mayo approval.
+print(crosswalk.safe_candidate_summary.to_string(index=False))
+print(crosswalk.safe_completeness.to_string(index=False))
+```
+
+If the earlier `timing` object and private staged candidates are already loaded, the pure in-memory API avoids another BigQuery extraction:
+
+```python
+from echo_wm_training.eims_provisional_crosswalk import (
+    prepare_provisional_echo_crosswalk,
+)
+# Here `baseline` is the saved echo_analytic DataFrame, and `staged`
+# is the result of run_eims_first_extraction_preview(eng, study)[0].
+# Both are PRIVATE and must remain inside MCP.
+crosswalk = prepare_provisional_echo_crosswalk(
+    baseline, staged, timing, small_cell=int(study.get("small_cell", 11)),
+)
+```
+
+**Eligibility is deliberately narrow:** a saved patient/index-day must have one EIMS and one other-source conventional TTE, and the other source must be verified Epic `ROW_SOURCE_ID=47918`. No competing conventional TTEs or multiple EIMS tests are allowed. The source FPK must equal the EIMS staged FPK. Both test descriptions must satisfy the existing conventional-TTE inclusion/exclusion filter; limited/focused studies cannot be crosswalked to full/unspecified exams. Finally, the Epic performed timestamp must equal the EIMS performed timestamp floored to the minute, exactly. Any missing, mismatched or competing evidence is withheld.
+
+Text-screened conventional TTE compatibility is **not** clinical equivalence; different systems can label different scopes similarly. No timestamp equality proves an imaging study identity. These cases are labeled `PROVISIONAL_ADJUDICATION_CANDIDATE` and must be reconciled against Mayo's image/DICOM study mapping and clinical review before any change to policy.
+
+Within authorized MCP review, the following are **PRIVATE** and must not be printed, exported, copied into chat, or included in externally shared artifacts:
+
+```python
+screening_reasons = crosswalk.private_review
+candidate_pair_crosswalk = crosswalk.private_candidate_pairs
+provisional_volume_overlay = crosswalk.private_overlay
+exact_incremental_volume_impact = crosswalk.private_volume_impact
+exact_completeness = crosswalk.private_completeness
+```
+
+`private_review` retains one row per saved patient/index-day and includes screened-but-withheld reasons. This is where to examine timestamp exceptions and competing records internally. `private_volume_impact` distinguishes already-saved values, conservative EIMS-only fills, and **additional hypothetical fills from matched candidates**. `private_overlay` is an in-memory what-if; never pass it to a table-writing method or validation scoring.
+
+The public-shaped binary candidate summary and completeness comparison use primary/complementary suppression. LVEDV/LVESV are additionally suppressed when the *incremental difference compared with the previous conservative scenario* is a small cell, even if the baseline-to-provisional gain would pass screening alone. All outputs remain subject to **cumulative disclosure review**; the earlier reports must not be combined to reconstruct suppressed values.
+
+Run synthetic regression tests:
+
+```bash
+python -m pytest -q tests/test_eims_provisional_crosswalk.py
+```
+
+**No cohort table is created or modified**, including `echo_analytic`, any versioned cohort, or the validation reference. Signed clinical decisions and EIMS-to-DICOM image identity remain gating requirements.
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
@@ -308,7 +371,7 @@ The version is **not** an adjudicated or locked reference standard. EIMS-to-DICO
 ## Tests
 
 ```bash
-python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py tests/test_eims_timestamp_consistency.py
+python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_phase2_versioned_cohort.py tests/test_echo_phase2_eims_diagnostics.py tests/test_eims_exam_identity_diagnostic.py tests/test_eims_timing_encounter_diagnostic.py tests/test_eims_timestamp_consistency.py tests/test_eims_provisional_crosswalk.py
 ```
 
 These synthetic tests cover source conflicts, preservation of all existing data, small-cell suppression, expected cohort size, create-only behavior, stale-source rejection, and failure without approval.
