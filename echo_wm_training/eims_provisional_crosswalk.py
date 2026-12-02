@@ -109,7 +109,9 @@ def _safe_binary(n: int, selected: int, small_cell: int) -> pd.DataFrame:
     if n < 1 or not (0 <= selected <= n) or small_cell < 1:
         raise ValueError("Invalid candidate summary denominator")
     withheld = n - selected
-    safe = all(k == 0 or k >= small_cell for k in (selected, withheld))
+    safe = n >= small_cell and all(
+        k == 0 or k >= small_cell for k in (selected, withheld)
+    )
     return pd.DataFrame([
         {"disposition": "provisional_adjudication_candidate", "patient_days": (
             str(selected) if safe else "suppressed"
@@ -142,6 +144,8 @@ def prepare_provisional_echo_crosswalk(
         raise ValueError("Missing staged or source topology fields")
     if not len(saved) or small_cell < 1:
         raise ValueError("Empty cohort or invalid threshold")
+    if len(prepared) != len(saved) or len(days) != len(saved):
+        raise ValueError("Staged/topology cardinality differs from saved cohort")
     conservative, _ = prepare_phase2_eims_overlay(saved, prepared)
     pairs = timing.private_pairs.copy(deep=True)
     pair_cols = _KEYS + [
@@ -154,7 +158,9 @@ def prepare_provisional_echo_crosswalk(
     if not set(pair_cols).issubset(pairs):
         raise ValueError("Missing source test pair evidence")
     unique_pairs = pairs.loc[pairs.competing_records.eq(False)].copy()
-    if unique_pairs.competing_records.isna().any() or unique_pairs.duplicated(_KEYS).any():
+    if pairs.competing_records.isna().any():
+        raise ValueError("Missing competing-record flag")
+    if unique_pairs.duplicated(_KEYS).any():
         raise ValueError("Ambiguous source pair identity")
     if not unique_pairs.empty:
         unique_pairs["index_date"] = pd.to_datetime(
@@ -162,6 +168,14 @@ def prepare_provisional_echo_crosswalk(
         ).dt.date
         if unique_pairs[_KEYS + ["eims_fpk", "other_fpk"]].isna().any().any():
             raise ValueError("Missing source FPK identity")
+        if unique_pairs.eims_fpk.eq(unique_pairs.other_fpk).any():
+            raise ValueError("Same FPK cannot identify two source tests")
+        matched = unique_pairs[_KEYS].merge(
+            saved[_KEYS], on=_KEYS, how="left", indicator=True,
+            validate="one_to_one",
+        )
+        if not matched["_merge"].eq("both").all():
+            raise ValueError("Source pairs outside saved cohort")
     # Join explicitly by BOTH patient and index day. Never use date alone.
     frame = saved[_KEYS + list(_VOLUME_NAMES)].merge(
         prepared[_KEYS + [
@@ -173,10 +187,8 @@ def prepare_provisional_echo_crosswalk(
         raise ValueError("Staged candidate keys differ from baseline")
     frame = frame.drop(columns="_merge")
     frame = frame.merge(
-        days[expected_days].copy() if False else days[
-            _KEYS + ["pair_scope", "eims_test_records", "other_test_records",
-                     "total_test_records"]
-        ], on=_KEYS, how="left", indicator=True, validate="one_to_one",
+        days[_KEYS + ["pair_scope", "eims_test_records", "other_test_records",
+                      "total_test_records"]], on=_KEYS, how="left", indicator=True, validate="one_to_one",
     )
     if not frame["_merge"].eq("both").all():
         raise ValueError("TTE topology keys differ from baseline")
@@ -246,6 +258,7 @@ def prepare_provisional_echo_crosswalk(
             if before != after:
                 raise ValueError("Provisional crosswalk changed non-volume completeness")
     private_impact = []
+    proposed_keyed = _normalize(proposed).set_index(_KEYS)
     n = len(saved)
     for metric in _VOLUME_NAMES:
         missing = saved_keyed[metric].isna()
@@ -253,7 +266,6 @@ def prepare_provisional_echo_crosswalk(
         conservative_new = int(
             (missing & conservative_keyed[metric].notna()).sum()
         )
-        proposed_keyed = _normalize(proposed).set_index(_KEYS)
         potential_new = int(
             (missing & proposed_keyed[metric].notna()).sum()
         ) - conservative_new
@@ -272,6 +284,21 @@ def prepare_provisional_echo_crosswalk(
         "eims_fpk", "other_fpk", "eims_datetime", "other_datetime",
         "eims_test_description", "other_test_description",
     ]].copy()
+    safe_completeness = suppress_completeness_comparison(
+        preview_report, cohort_size=n, small_cell=small_cell,
+    )
+    # Cumulative/differential disclosure: if this new scenario improves
+    # over the PREVIOUS conservative scenario by a small cell, suppress
+    # the entire affected metric even when the baseline-to-provisional
+    # change by itself passes its local threshold.
+    for impact in private_impact:
+        delta = impact["additional_candidate_fills"]
+        if 0 < delta < small_cell:
+            mask = safe_completeness.element.eq(impact["metric"])
+            for column in ("before_pct", "after_pct", "change_pp",
+                           "after_gap_to_target_pp"):
+                safe_completeness.loc[mask, column] = float("nan")
+            safe_completeness.loc[mask, "status"] = "SUPPRESSED"
     return ProvisionalEchoCrosswalk(
         private_review=frame,
         private_candidate_pairs=candidate_pairs,
@@ -279,9 +306,7 @@ def prepare_provisional_echo_crosswalk(
         private_volume_impact=pd.DataFrame(private_impact),
         private_completeness=preview_report,
         safe_candidate_summary=_safe_binary(n, int(selected.sum()), small_cell),
-        safe_completeness=suppress_completeness_comparison(
-            preview_report, cohort_size=n, small_cell=small_cell,
-        ),
+        safe_completeness=safe_completeness,
     )
 
 
