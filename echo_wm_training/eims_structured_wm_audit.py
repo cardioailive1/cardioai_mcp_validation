@@ -123,6 +123,10 @@ flags AS (
          COUNTIF(wm_named AND populated) > 0 AS has_any_wm_value,
          COUNTIF(wmsi_named AND numeric_value IS NOT NULL) > 0
             AS has_numeric_wmsi,
+         COUNTIF(wmsi_named
+             AND NOT REGEXP_CONTAINS(result_label, r'peak.stress|last.stage|str_res')
+             AND numeric_value BETWEEN 1 AND 4) > 0
+            AS has_rest_generic_numeric_wmsi,
          COUNTIF(wm_named AND segment_named AND populated) > 0
             AS has_segment_named_value,
          COUNTIF(wm_named AND NOT wmsi_named AND populated) > 0
@@ -132,6 +136,8 @@ flags AS (
 ),
 categories AS (
   SELECT c.person_id, c.index_date,
+         COALESCE(f.has_rest_generic_numeric_wmsi, FALSE)
+           AS has_rest_generic_numeric_wmsi,
          CASE
            WHEN n.n_eims_tests = 0 THEN 'no_eims_tte'
            WHEN n.n_eims_tests > 1 THEN 'multiple_eims_ttes'
@@ -148,6 +154,11 @@ categories AS (
   LEFT JOIN flags f USING (person_id, index_date)
 )
 SELECT COUNT(*) AS cohort_days,
+       COUNTIF(category NOT IN ('no_eims_tte', 'multiple_eims_ttes'))
+           AS unique_eims_test_days,
+       COUNTIF(category NOT IN ('no_eims_tte', 'multiple_eims_ttes')
+               AND has_rest_generic_numeric_wmsi)
+           AS unique_eims_rest_generic_numeric_wmsi,
        COUNTIF(category = 'no_eims_tte') AS no_eims_tte,
        COUNTIF(category = 'multiple_eims_ttes') AS multiple_eims_ttes,
        COUNTIF(category = 'one_eims_with_segment_candidate')
@@ -194,8 +205,52 @@ def protect_structured_wm_counts(
     ])
 
 
+
+def protect_structured_wm_compact_counts(
+    raw: pd.DataFrame, *, small_cell: int = 11
+) -> pd.DataFrame:
+    """Broad, complementary-suppressed rest/generic numeric WMSI coverage.
+
+    The detailed mutually exclusive source categories can contain tiny
+    cells and are intentionally NOT released in this compact view.
+    A generic/rest WMSI is source feasibility, NOT an adjudicated
+    normal/abnormal label or a territory reference.
+    """
+    if small_cell < 1:
+        raise ValueError("small_cell must be positive")
+    # Check the underlying full partition for internal consistency;
+    # do not publish those protected detailed categories.
+    protect_structured_wm_counts(raw, small_cell=small_cell)
+    keys = ("cohort_days", "unique_eims_test_days",
+            "unique_eims_rest_generic_numeric_wmsi")
+    if len(raw) != 1 or not set(keys).issubset(raw):
+        raise ValueError("Expected one complete compact WMSI aggregate")
+    row = raw.iloc[0]
+    if any(pd.isna(row[k]) for k in keys):
+        raise ValueError("Null compact WMSI count")
+    n, eligible, wmsi = (int(row[k]) for k in keys)
+    no = int(row["no_eims_tte"]) + int(row["multiple_eims_ttes"])
+    if not (0 <= wmsi <= eligible <= n) or eligible + no != n:
+        raise ValueError("Inconsistent compact WMSI categories")
+    partitions = (
+        (eligible, n - eligible),
+        (wmsi, eligible - wmsi),
+        (wmsi, n - wmsi),
+    )
+    hide = any(0 < c < small_cell for p in partitions for c in p)
+    counts = {
+        "cohort_days": n,
+        "unique_eims_with_rest_or_generic_numeric_wmsi": wmsi,
+        "without_qualifying_unique_eims_wmsi": n - wmsi,
+    }
+    return pd.DataFrame([
+        {"measure": k, "patient_days": "suppressed" if hide else str(v)}
+        for k, v in counts.items()
+    ])
+
+
 def run_eims_structured_wm_audit(
-    eng, study: dict
+    eng, study: dict, *, report_style: str = "detailed"
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return (nonpatient source type metadata, protected coverage)."""
     cfg = study["modality"]
@@ -208,7 +263,13 @@ def run_eims_structured_wm_audit(
     # Metadata describes dictionary *possibilities*; it does not
     # establish that a named result is present on this cohort.
     metadata = query(structured_wm_type_metadata_sql(cfg))
-    coverage = protect_structured_wm_counts(
+    if report_style not in ("detailed", "compact"):
+        raise ValueError("report_style must be detailed or compact")
+    protect = (
+        protect_structured_wm_compact_counts if report_style == "compact"
+        else protect_structured_wm_counts
+    )
+    coverage = protect(
         query(structured_wm_source_sql(cfg, start=start, end=end)),
         small_cell=int(study.get("small_cell", 11))
     )
