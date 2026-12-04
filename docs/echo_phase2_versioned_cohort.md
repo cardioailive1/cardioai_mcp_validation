@@ -464,6 +464,72 @@ and disclosure before the policy can be used as a signed clinical version.
 Once those decisions are made, implement the approved rules in the
 separate signed version workflow and compare against the preserved original.
 
+## Wall-motion reference feasibility: Sampson's next priority (read only)
+
+Per Sampson's December 4, 2026 direction, **stop further completeness-extraction tuning**
+and assess wall-motion reference availability and power. This is NOT a scoring
+authorization. The provisional versioned cohort may be used for an engineering
+availability comparison, but not as a signed reference or locked scoring input.
+
+**Important distinction:** `ref_wma`, `ref_terr_lad`, `ref_terr_rca`,
+`ref_terr_lcx`, `ref_global_hypokinesis`, and `ref_wmsi` being populated
+on `echo_analytic_phase2_eims_epic_provisional_v1` does NOT demonstrate that
+those references correspond to the exact EIMS/Epic physical exam or to a
+delivered DICOM StudyInstanceUID. The old required `wall_motion`
+completeness field is not a substitute for the `ref_wma` endpoint reference.
+
+Run inside the authorized Mayo MCP session:
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.wall_motion_reference_feasibility import (
+    run_wall_motion_reference_feasibility,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+wm = run_wall_motion_reference_feasibility(eng, study)
+
+print(wm.exam_match_status)
+print(wm.power_status)
+print(wm.safe_reference_counts.to_string(index=False))
+```
+
+This reads only the already-created candidate cohort. `private_reference_counts`
+contains **unreleased exact** positive/negative/missing reference counts
+and stays inside MCP; do not print, export or screenshot that frame into
+ChatGPT. `safe_reference_counts` applies primary and within-metric
+complementary small-cell checks, but still requires cumulative disclosure
+review before distributing counts. Absent reference columns are considered
+missing rather than treated as negative labels. A completeness-only count
+is an **upper bound** on eligible references, not the exam-matched usable N.
+
+Existing `scripts/sample_size_report.py` cannot assess wall-motion power:
+its Echo denominator mapping includes only EF correlation, EF MAE, EF
+agreement and chamber size; all 11 configured wall-motion extension
+endpoints have `phase1: null`, so they are omitted. Do NOT report its
+generic Echo power values as wall-motion power. After Mayo provides
+authoritative EIMS/EPIC FPK-to-DICOM mapping and Dr. Tamanna adjudicates
+endpoint labels, count *verified exam-matched* abnormal and normal
+references per endpoint. The power assessment must then use those separate
+positive/negative denominators and a documented plausible true
+sensitivity/specificity assumption; the number with any reference alone
+is insufficient. WMSI MAE additionally requires its error distribution
+assumption, not merely sample size.
+
+```bash
+python -m pytest -q tests/test_wall_motion_reference_feasibility.py
+```
+
+Next governance step: add all required-element gaps to Dr. Tamanna's
+model-specific exception register with the observed value, affected
+endpoint, limitation statement, owner and sign-off. Clinical reference
+and source-system questions are distinct: Adam owns EIMS/Epic timestamp
+semantics, identifier namespaces, DICOM crosswalk and de-ID authorization
+confirmation; Dr. Tamanna owns clinical exam/repeat policy, volume
+method selection, model exceptions and the echo sign-off sheet.
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
