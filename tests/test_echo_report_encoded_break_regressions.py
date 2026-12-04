@@ -70,3 +70,42 @@ def test_independent_auditor_sees_encoded_basal_septum_anatomy():
     assert result["terr_lad"] == 1.0
     assert result["terr_rca"] == 1.0
     assert result["terr_lcx"] == 0.0
+
+
+def test_standalone_regional_wma_heading_is_not_positive_evidence():
+    auditor = AutoAuditor("echo")
+    # Synthetic analog of the report structure identified inside Mayo MCP.
+    report = (
+        "Regional wall motion abnormalities.%0a"
+        "No regional wall motion abnormalities.%0a"
+        "Left ventricular ejection fraction 68%."
+    )
+    result = auditor.read(report)
+    assert result["wma_any"] == 0.0
+    assert result["terr_lad"] == 0.0
+    assert result["terr_rca"] == 0.0
+    assert result["terr_lcx"] == 0.0
+    evidence = auditor.evidence(report)
+    assert "No regional wall motion abnormalities." in evidence
+    assert "Regional wall motion abnormalities.\n" not in evidence
+
+
+def test_standalone_heading_alone_is_unlabeled_not_abnormal():
+    auditor = AutoAuditor("echo")
+    assert auditor.read("Regional wall motion abnormalities.")["wma_any"] == "NM"
+    assert auditor.read("Segmental wall motion abnormality:")["wma_any"] == "NM"
+    assert auditor.evidence("Regional wall motion abnormalities.") == ""
+
+
+def test_affirmative_wma_findings_remain_positive_despite_heading():
+    auditor = AutoAuditor("echo")
+    report = (
+        "Regional wall motion abnormalities.%0a"
+        "Hypokinesis of the basal inferior wall."
+    )
+    labels = auditor.read(report)
+    assert labels["wma_any"] == 1.0
+    assert labels["terr_rca"] == 1.0
+    assert auditor.read(
+        "Regional wall motion abnormalities are present."
+    )["wma_any"] == 1.0

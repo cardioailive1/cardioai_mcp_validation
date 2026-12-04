@@ -30,6 +30,13 @@ U, NM = "U", "NM"
 _SENT = re.compile(r"(?<=[.;!?])\s+|\n+|(?<=:)\s+(?=[A-Z])")
 _SKIP = re.compile(r"(?i)^\s*(indication|history|clinical (history|information|question)|reason for (exam|study|referral)|"
                    r"question|comparison|technique)\b")
+# A standalone Echo template heading is not an affirmative clinical finding.
+# Keep this distinct from statements like "Regional wall motion abnormalities seen".
+_ECHO_WM_HEADING = re.compile(
+    r"^\s*(?:regional|segmental)\s+wall[\s-]+motion\s+"
+    r"abnormalit(?:y|ies)\s*[.:]?\s*$",
+    re.I,
+)
 
 
 def sentences(text: str) -> List[str]:
@@ -97,7 +104,11 @@ class AutoAuditor:
         if self.modality == "echo":
             text = normalize_echo_report_breaks(text)
         pats = list(self.concepts.values()) + [re.compile(v, re.I) for v in (self.m.get("values") or {}).values()]
-        keep = [s for s in sentences(text) if any(p.search(s) for p in pats)]
+        keep = [
+            s for s in sentences(text)
+            if not (self.modality == "echo" and _ECHO_WM_HEADING.fullmatch(s))
+            and any(p.search(s) for p in pats)
+        ]
         return "\n".join(dict.fromkeys(keep))[:4000]
 
     # ---------------------------------------------------------------- labels
@@ -158,7 +169,7 @@ class AutoAuditor:
         found: Dict[str, List[str]] = {t: [] for t in terr}
         gl: List[str] = []
         for sent in sentences(text):
-            if _SKIP.search(sent):
+            if _SKIP.search(sent) or _ECHO_WM_HEADING.fullmatch(sent):
                 continue
             st = [self.status(sent, m.start(), m.end()) for m in wma.finditer(sent)]
             st += ["negated" for _ in self.concepts["wm_normal"].finditer(sent)]     # "normal wall motion" = no abnormality

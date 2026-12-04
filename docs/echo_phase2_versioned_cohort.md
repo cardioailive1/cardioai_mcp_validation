@@ -603,6 +603,15 @@ The nonclinical patches:
 - Do not treat the mere mention of "regional wall motion" as a
   positive abnormality in the independent auditor; require an
   abnormality/reduced/impaired qualifier or a true severity term.
+- The later restricted disagreement review identified an additional
+  **standalone template heading** ("Regional wall motion abnormalities.")
+  with no asserted finding. The independent auditor now ignores that
+  exact heading shape (regional/segmental, singular/plural, optional
+  terminal punctuation) as affirmative evidence. Explicit positive
+  clinical statements and separate negated findings retain their meaning.
+  This is an engineering rule correction, not clinical adjudication.
+  The rule has synthetic regression tests; the MCP comparison still needs
+  rerunning to determine whether the remaining direct disagreement clears.
 
 These are **pending test and data rerun**, not clinical acceptance of
 the changed labels. They do not modify the original or provisional
