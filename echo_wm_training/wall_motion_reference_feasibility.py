@@ -57,10 +57,9 @@ def _safe_counts(private: pd.DataFrame, *, n: int, threshold: int) -> pd.DataFra
     """
     rows = []
     for row in private.itertuples(index=False):
-        categories = (
-            row.n_normal, row.n_abnormal, row.n_missing
-            if row.n_missing is not None else 0
-        )
+        categories = [row.n_usable, row.n_missing]
+        if pd.notna(row.n_normal):
+            categories.extend((row.n_normal, row.n_abnormal))
         suppress = n < threshold or any(
             (0 < count < threshold) or (0 < n - count < threshold)
             for count in categories
@@ -73,11 +72,11 @@ def _safe_counts(private: pd.DataFrame, *, n: int, threshold: int) -> pd.DataFra
             ),
             "n_normal": (
                 "suppressed" if suppress else
-                (str(row.n_normal) if row.n_normal is not None else "not_applicable")
+                (str(row.n_normal) if pd.notna(row.n_normal) else "not_applicable")
             ),
             "n_abnormal": (
                 "suppressed" if suppress else
-                (str(row.n_abnormal) if row.n_abnormal is not None else "not_applicable")
+                (str(row.n_abnormal) if pd.notna(row.n_abnormal) else "not_applicable")
             ),
             "status": "SUPPRESSED" if suppress else "DISCLOSURE_REVIEW_REQUIRED",
             "exam_match_status": "UNVERIFIED",
@@ -135,7 +134,7 @@ def inspect_wall_motion_reference_feasibility(
     if not (private.n_usable + private.n_missing).eq(expected_n).all():
         raise ValueError("Wall-motion references do not reconcile to cohort")
     for row in private.itertuples(index=False):
-        if row.n_normal is not None and row.n_normal + row.n_abnormal != row.n_usable:
+        if pd.notna(row.n_normal) and row.n_normal + row.n_abnormal != row.n_usable:
             raise ValueError("Wall-motion class totals fail reconciliation")
     return WallMotionReferenceFeasibility(
         private_reference_counts=private,
