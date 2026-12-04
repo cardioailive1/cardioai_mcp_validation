@@ -143,6 +143,9 @@ elements:
   - {name: clinical_indication, domain: outcome, description: Indication for ECG, required: true, expected_completeness: 0.90,
      src: {type: derived, expr: "COALESCE(NULLIF(REGEXP_EXTRACT(ecg_read, 'indications?:[ ]*([^.;]{3,80})', 1), ''), CASE index_visit_concept_id WHEN 9203 THEN 'emergency' WHEN 262 THEN 'emergency' WHEN 9201 THEN 'inpatient' WHEN 9202 THEN 'outpatient' END)"}}
   # ---------------- reference helpers (aux)
+  # ref_stemi / ref_acute_mi below are code-based; scripts/evaluate_cohorts.py then applies the signed ECG 5 read rule
+  # (ecg_training/reference.py, 2026-12-04): a code-positive ECG counts only when its read describes it, else it is
+  # left out of that endpoint (NULL), never a negative.
   - {name: ref_stemi, aux: true, src: {type: derived, expr: "CASE WHEN clinical_diagnosis_stemi = 1 THEN 1 ELSE 0 END"}}
   - {name: ref_af, aux: true, src: {type: derived, expr: "CASE WHEN rhythm_classification IS NULL THEN NULL WHEN rhythm_classification = 'AFIB' THEN 1 ELSE 0 END"}}
   - {name: ref_af_any, aux: true, src: {type: derived, expr: "CASE WHEN rhythm_classification IS NULL THEN NULL WHEN rhythm_classification IN ('AFIB', 'AFLT') THEN 1 ELSE 0 END"}}
@@ -164,6 +167,7 @@ predictions:
   known_limitations:
     - "Internal validation: same institution as training, separated by time (2021+) and patient. Report the external public test set (e.g. MIMIC-IV-ECG for acute MI, CODE-15 / Chapman-Shaoxing for AF) alongside."
     - "Reference acute MI here is a STEMI or NSTEMI diagnosis within 0-3 days; the training label also required raised troponin."
+    - "ECG 5 (signed 2026-12-04): STEMI and acute MI count only on ECGs whose confirmed read describes them (ST elevation / acute injury; acute ischaemic change). Code-positive ECGs without it are left out of those endpoints: the model is scored on finding MI that the ECG shows."
     - "Phase 1 values come from the model card's test_time metrics once trained; until then phase1 is null and the deck goals apply."
 
 endpoints:

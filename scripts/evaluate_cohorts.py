@@ -59,6 +59,10 @@ def main():
         except SystemExit:
             print(f"WARNING: {key}_analytic_locked not found - scoring the unlocked {key}_analytic")
             analytic = table(f"{key}_analytic")
+        if key == "ecg":  # ECG 5 (signed 2026-12-04): code-positive STEMI / acute MI need the read to describe it
+            from ecg_training.reference import apply_reference, summary
+            before, analytic = analytic, apply_reference(analytic)
+            print(summary(before, analytic).to_string(index=False))
         if key == "mri":
             found = pd.to_numeric(analytic.get("py_ref_found", pd.Series(dtype=float)), errors="coerce")
             if not (found == 1).any():

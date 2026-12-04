@@ -807,6 +807,12 @@ def recompute_troponin(ecgs: pd.DataFrame, lab_rows: pd.DataFrame, ecg_cfg: dict
                                      np.where((e.mi_any_near == 0) | (mi & (e.nstemi_dx == 1) & (e.stemi_dx == 0)), 0.0, np.nan))
     if lab.get("stemi_icd10_from") and "ecg_date" in e:          # ICD-9 era acute MI: masked for STEMI (ECG 2)
         e.loc[mi & (pd.to_datetime(e.ecg_date) < pd.Timestamp(lab["stemi_icd10_from"])), "stemi_recomputed"] = np.nan
+    if lab.get("mi_requires_read") and "read_text" in e:        # ECG 5 read rule (signed 2026-12-04)
+        from ecg_training.dataset import apply_read_rule
+        tmp = apply_read_rule(e[["acute_mi_recomputed", "stemi_recomputed"]].rename(
+            columns=lambda c: c.replace("_recomputed", "")).assign(
+            read_text=e.read_text.values, **({"confirmed": e.confirmed.values} if "confirmed" in e else {})), lab)
+        e["acute_mi_recomputed"], e["stemi_recomputed"] = tmp.acute_mi.values, tmp.stemi.values
     for a, b in (("trop_pos", "trop_pos_recomputed"), ("acute_mi", "acute_mi_recomputed"), ("stemi", "stemi_recomputed")):
         e[f"{a}_match"] = [same(_auto(x), _auto(y)) for x, y in zip(e[a], e[b])]
     units = r.assign(unit=unit).groupby("unit").size().rename("rows").reset_index()

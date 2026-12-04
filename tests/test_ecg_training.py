@@ -108,9 +108,74 @@ def test_label_rules():
     assert af["No evidence of atrial fibrillation."] == 0 and af["History of atrial flutter. Sinus rhythm."] == 0
     assert d.loc[d.read_text.isna(), "af"].isna().all()
     pos = (d.mi_dx == 1) & (d.trop_pos == 1)
-    assert (d.loc[pos, "acute_mi"] == 1).all() and (d.loc[~pos & (d.mi_any_near == 0), "acute_mi"] == 0).all()
+    assert (d.loc[~pos & (d.mi_any_near == 0), "acute_mi"] == 0).all()
     assert d.loc[~pos & (d.mi_any_near == 1), "acute_mi"].isna().all()               # ambiguous -> masked
-    assert (d.loc[d.stemi == 1, "acute_mi"] == 1).all()                              # STEMI implies acute MI
+    assert d.loc[pos, "acute_mi"].isna().all()       # ECG 5: none of these reads describes acute change -> masked
+    off = make_labels(evidence(), {**cfg, "labels": {**cfg["labels"], "mi_requires_read": False}})
+    assert (off.loc[pos, "acute_mi"] == 1).all() and (off.loc[off.stemi == 1, "acute_mi"] == 1).all()
+
+
+MI_READS = {"Sinus rhythm. ST elevation in V1-V4, acute anterior injury.": (1, 1),
+            "Acute inferior STEMI.": (1, 1),
+            "Sinus rhythm. ST depression in V4-V6.": (1, None),              # acute MI yes, STEMI masked
+            "Sinus rhythm. No ST elevation.": (None, None),                    # silent / negated -> masked
+            "Sinus rhythm. Q waves, old inferior infarct.": (None, None),
+            "Possible acute injury.": (None, None),                            # hedged -> masked
+            None: (None, None)}
+
+
+def test_ecg5_read_rule_masks_positives_and_keeps_negatives():
+    cfg = load_config()
+    assert cfg["labels"]["mi_requires_read"] is True
+    reads = list(MI_READS)
+    n = len(reads)
+    ev = pd.DataFrame({"person_id": range(2 * n), "ecg_id": [f"e{i}" for i in range(2 * n)],
+                       "ecg_date": pd.Timestamp("2018-05-01"), "confirmed": 1, "read_text": reads * 2,
+                       "mi_dx": [1] * n + [0] * n, "trop_pos": [1] * n + [0] * n, "stemi_dx": [1] * n + [0] * n,
+                       "nstemi_dx": 0, "mi_any_near": [1] * n + [0] * n})
+    d = make_labels(ev, cfg)
+    for i, r in enumerate(reads):
+        mi, st = MI_READS[r]
+        got = d.iloc[i]
+        assert (got.acute_mi == 1) if mi else np.isnan(got.acute_mi), r
+        assert (got.stemi == 1) if st else np.isnan(got.stemi), r
+    assert (d.iloc[n:][["acute_mi", "stemi"]] == 0).all().all()       # no MI at all: negative whatever the read says
+    unconf = make_labels(ev.assign(confirmed=0), cfg)
+    assert unconf.iloc[:n].acute_mi.isna().all()                      # no confirmed read: cannot confirm -> masked
+
+
+def test_relabel_v1_manifest_and_counts(tmp_path):
+    from ecg_training import relabel as RL
+    reads = [r for r in MI_READS if r]
+    m = pd.DataFrame({"ecg_id": range(len(reads) + 2), "person_id": range(len(reads) + 2), "split": "train",
+                      "acute_mi": [1.0] * len(reads) + [0.0, np.nan], "stemi": [1.0] * len(reads) + [0.0, np.nan],
+                      "af": 0.0, "waveform_uri": "x"})
+    rd = pd.DataFrame({"ecg_id": [str(i) for i in range(len(reads))], "diagnosis_statement": reads})
+    m.to_parquet(tmp_path / "v1.parquet")
+    rd.to_parquet(tmp_path / "reads.parquet")
+    RL.main(["--manifest", str(tmp_path / "v1.parquet"), "--reads", str(tmp_path / "reads.parquet"),
+             "--text-col", "diagnosis_statement", "--out", str(tmp_path / "v2.parquet")])
+    v2 = pd.read_parquet(tmp_path / "v2.parquet")
+    assert v2.ecg_id.dtype == m.ecg_id.dtype and v2.read_rule.nunique() == 1
+    assert (v2.acute_mi == 1).sum() == 3 and (v2.stemi == 1).sum() == 2
+    assert v2.acute_mi.iloc[-2] == 0 and np.isnan(v2.acute_mi.iloc[-1])
+    c = pd.read_csv(tmp_path / "v2_relabel_counts.csv").set_index("label")
+    assert c.loc["stemi", "positives_before"] == 6 and c.loc["stemi", "kept"] == 2 and c.loc["stemi", "masked_now"] == 4
+
+
+def test_phase2_reference_uses_the_same_rule():
+    from ecg_training.reference import apply_reference, summary
+    reads = list(MI_READS)
+    a = pd.DataFrame({"person_id": range(len(reads) + 1), "ecg_read": reads + ["Acute anterior STEMI."],
+                      "ref_stemi": [1] * len(reads) + [0], "ref_acute_mi": [1] * len(reads) + [0]})
+    r = apply_reference(a)
+    for i, t in enumerate(reads):
+        mi, st = MI_READS[t]
+        assert (r.ref_acute_mi[i] == 1) if mi else np.isnan(r.ref_acute_mi[i]), t
+        assert (r.ref_stemi[i] == 1) if st else np.isnan(r.ref_stemi[i]), t
+    assert r.ref_stemi.iloc[-1] == 0 and r.ref_acute_mi.iloc[-1] == 0   # no code: negative stays negative
+    s = summary(a, r).set_index("reference")
+    assert s.loc["ref_stemi", "kept"] == 2 and s.loc["ref_stemi", "left_out"] == len(reads) - 2
 
 
 def test_splits_patient_disjoint_time_ordered_and_exclusions():
@@ -445,6 +510,8 @@ def test_signed_label_rules_type2_mi_tni_and_icd9_stemi():
     con.execute("ALTER TABLE ecg_index ADD COLUMN clinic_number VARCHAR")
     con.execute("ALTER TABLE ecg_index ADD COLUMN diagnosis_statement VARCHAR")
     con.execute("ALTER TABLE ecg_index ADD COLUMN confirmed_flag INTEGER")
+    # every read confirms acute ST elevation, so the ECG 5 read rule (2026-12-04) keeps the code + troponin result
+    con.execute("UPDATE ecg_index SET diagnosis_statement = 'Acute anterior STEMI.', confirmed_flag = 1")
     st["index_start"] = "2010-01-01"
     eng = DuckDBEngine(con, st)
     cfg = load_config()
@@ -470,3 +537,19 @@ def test_label_audit_recompute_follows_the_signed_troponin_rules():
     r = recompute_troponin(e, rows, cfg).set_index("ecg_id")
     assert r.trop_pos_recomputed.tolist() == [1, 0]
     assert r[["trop_pos_match", "acute_mi_match", "stemi_match"]].all().all()
+
+
+def test_label_audit_recompute_applies_the_ecg5_read_rule():
+    """A v2 manifest (read rule applied) must still match the audit's recompute: the audit applies the same rule."""
+    from annotation.label_audit import recompute_troponin
+    cfg = load_config()
+    e = pd.DataFrame({"ecg_id": ["1", "2"], "ecg_date": ["2022-01-01", "2022-01-01"], "mi_dx": [1, 1], "stemi_dx": [1, 1],
+                      "nstemi_dx": [0, 0], "mi_any_near": [1, 1], "trop_pos": [1, 1], "confirmed": [1, 1],
+                      "read_text": ["Acute anterior STEMI.", "Sinus rhythm. Normal ECG."],
+                      "acute_mi": [1.0, np.nan], "stemi": [1.0, np.nan]})
+    rows = pd.DataFrame({"ecg_id": ["1", "2"], "ecg_date": ["2022-01-01"] * 2, "gender_concept_id": [8507, 8507],
+                         "measurement_date": ["2022-01-01"] * 2, "value_as_number": [80.0, 80.0],
+                         "unit_source_value": ["ng/L", "ng/L"], "range_high": [np.nan, np.nan], "is_tnt": [1, 1]})
+    r = recompute_troponin(e, rows, cfg).set_index("ecg_id")
+    assert r[["trop_pos_match", "acute_mi_match", "stemi_match"]].all().all()
+    assert np.isnan(r.stemi_recomputed["2"]) and r.stemi_recomputed["1"] == 1

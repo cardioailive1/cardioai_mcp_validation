@@ -53,6 +53,38 @@ def evidence_sql(engine, study: dict, cfg: dict, modality_cfg: dict) -> str:
     return engine.render((HERE / "labels.sql").read_text(), extra)
 
 
+def read_flag(texts, pattern: str, lab: dict, confirmed=None) -> np.ndarray:
+    """1 = the read describes `pattern` on this tracing (affirmed in its sentence), 0 = not mentioned, negated,
+    historical or resolved, NaN = only hedged, or no (confirmed) read. Same sentence rules as the AF label."""
+    from cardioai_mcp.report_context import Context
+    ctx, rx = Context(lab.get("context")), re.compile(pattern)
+    texts = list(texts)
+    conf = [1] * len(texts) if confirmed is None else list(confirmed)
+    out = np.full(len(texts), np.nan)
+    for i, (t, c) in enumerate(zip(texts, conf)):
+        if not isinstance(t, str) or not t.strip():
+            continue
+        if lab.get("require_confirmed_read", True) and c != 1:
+            continue
+        v = ctx.label(t, rx)
+        out[i] = 0.0 if v is None else v
+    return out
+
+
+def apply_read_rule(d: pd.DataFrame, lab: dict) -> pd.DataFrame:
+    """ECG 5 (signed 2026-12-04): a code + troponin positive counts only when THIS ECG's confirmed read describes it;
+    otherwise masked (NaN), never negative. Negatives are untouched. In place; also returns d."""
+    if not lab.get("mi_requires_read") or not len(d):
+        return d
+    conf = d["confirmed"] if "confirmed" in d else None
+    txt = d["read_text"] if "read_text" in d else [None] * len(d)
+    st = read_flag(txt, lab["stemi_read_regex"], lab, conf)
+    isch = read_flag(txt, lab["acute_mi_read_regex"], lab, conf)
+    d.loc[(d.acute_mi == 1) & (isch != 1), "acute_mi"] = np.nan
+    d.loc[(d.stemi == 1) & (st != 1), "stemi"] = np.nan
+    return d
+
+
 def make_labels(ev: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """Evidence columns -> acute_mi / stemi / af in {1, 0, NaN} (NaN = excluded from that head's loss)."""
     lab = cfg["labels"]
@@ -67,6 +99,7 @@ def make_labels(ev: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     icd10 = lab.get("stemi_icd10_from")
     if icd10 and len(d) and "ecg_date" in d:
         d.loc[pos_mi & (pd.to_datetime(d.ecg_date) < pd.Timestamp(icd10)), "stemi"] = np.nan
+    apply_read_rule(d, lab)
     from cardioai_mcp.report_context import Context
     af_re, ctx = re.compile(lab["af_regex"]), Context(lab.get("context"))
 
