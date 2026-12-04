@@ -87,6 +87,43 @@ For each adjudicated case, the reviewer should record the disposition, accepted 
 
 The existing create-only versioned cohort workflow currently implements the **conservative** single-EIMS-only selection rule. It must **not** be assumed to implement or authorize this provisional cross-source policy.
 
+## 6A. December 4 priority and ownership decision
+
+Sampson directed that the engineering comparison may continue but further
+completeness-extraction tuning is **deprioritized**. Deficiencies below
+target are candidate **model-specific exceptions**, not accepted exceptions
+until Dr. Tamanna signs the register. Each register entry must contain
+the affected data element, observed value (kept inside Mayo MCP pending
+disclosure clearance), individual target, affected endpoint, limitation
+wording, reviewer, and signed decision.
+
+**Immediate priority: wall-motion reference feasibility.** Evaluate usable
+`ref_wma`, LAD/RCA/LCx territory and global-hypokinesis references on
+the provisional candidate cohort, first as unverified reference
+availability, then as *exam-matched* references once the source and DICOM
+linkage has been established. Sensitivity and specificity denominators
+must be split into abnormal and normal classes respectively. The existing
+`scripts/sample_size_report.py` does **not** cover the wall-motion
+extension (no configured Phase 1 estimate), so its default Echo results
+must not be represented as wall-motion power. If usable reference
+counts are insufficient, a cardiologist reading step is needed.
+
+**Adam / Mayo data stewards:** confirm EIMS/Epic recorded-time semantics,
+accession/order/encounter identifier namespaces and any authoritative
+crosswalk, `ECHO_TEST_FPK`-to-DICOM `StudyInstanceUID` linkage, and whether
+the existing 1,600-study de-identification approval (or a separate
+approval) covers Echo.
+
+**Dr. Tamanna / clinical sign-off:** determine accepted EIMS
+LV-volume source and biplane > 3D > single-plane method order
+(with conflicts withheld), physical-study vs repeat-acquisition
+policy, applicability of the timestamp rule after source confirmation,
+and sign the model-specific exception register / Echo sign-off sheet.
+
+Until these dependencies are resolved, the engineering candidate remains
+**non-scoring and unlocked**. Non-image validation preparation can continue
+without asserting clinical reference readiness.
+
 ## 7. Decision record (to be completed by Mayo)
 
 | Required decision | Outcome / conditions | Reviewer / signed record |
