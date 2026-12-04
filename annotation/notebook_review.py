@@ -3,7 +3,8 @@
 Every review page the repo writes (reference_review: review_app.html, ecg_mi_review: ecg_mi_review.html,
 label_audit: adjudication_<n>.html) carries its items as JSON. This module reads that JSON and shows the same review
 as notebook widgets: one item at a time with its text (key sentences highlighted), the values to check, Approve /
-Reject (tick what is wrong + a note), Previous / Next, progress, and a sign-off. Every decision is saved at once to
+Reject (tick what is wrong + a note), Previous / Next, progress, and a sign-off. An item may carry an image (row
+"image": a PNG next to the page, e.g. a 12-lead ECG), shown above its text. Every decision is saved at once to
 the decisions file next to the page, so closing the notebook loses nothing; the score commands read that file.
 
 In a notebook cell (the kernel's working folder = the repo):
@@ -103,11 +104,13 @@ def review(page: str, decisions: Optional[str] = None):
     from IPython.display import display
 
     data = load_page(page)
+    base = Path(page).expanduser().parent                  # item images (row "image") live next to the page
     st = ReviewState(data, Path(decisions).expanduser() if decisions else decisions_path(page))
     mono = "font-family:'Courier New',monospace;font-size:14px;" if data.get("mono") else "font-size:15px;"
     head = w.HTML()
     text = w.HTML(layout=w.Layout(width="60%", max_height="520px", overflow="auto", border="1px solid #d9dde4",
                                   padding="8px"))
+    image = w.Image(format="png", layout=w.Layout(width="100%", display="none"))
     values = w.HTML()
     check = w.HTML()
     status = w.HTML()
@@ -136,6 +139,11 @@ def review(page: str, decisions: Optional[str] = None):
         d = st.decisions.get(r["review_id"])
         head.value = (f"<h3 style='margin:4px 0'>{html.escape(data['title'])}</h3>"
                       f"<b>{html.escape(r['review_id'])}</b> ({st.i + 1} of {len(st.rows)}) &nbsp; {st.done()} reviewed")
+        img = r.get("image")
+        if img and (base / img).exists():
+            image.value, image.layout.display = (base / img).read_bytes(), "block"
+        else:
+            image.layout.display = "none"
         text.value = f"<div style='white-space:pre-wrap;{mono}line-height:1.5'>{_highlight(r['report'], r.get('evidence'))}</div>"
         values.value = ("<table style='font-size:15px;width:100%'>" + "".join(
             f"<tr><td style='padding:4px 8px'>{html.escape(k)}</td><td style='padding:4px 8px;font-weight:bold'>{html.escape(v)}</td></tr>"
@@ -194,7 +202,7 @@ def review(page: str, decisions: Optional[str] = None):
     sign_btn.on_click(on_sign)
     right = w.VBox([values, check, w.HBox([approve, reject]), reject_box, status, w.HBox([prev, nxt, jump]), help_],
                    layout=w.Layout(width="40%", padding="0 0 0 12px"))
-    ui = w.VBox([head, progress, w.HBox([text, right]), w.HTML("<hr>"), sign_box])
+    ui = w.VBox([head, progress, image, w.HBox([text, right]), w.HTML("<hr>"), sign_box])
     ui.state = st
     jump.observe(on_jump, "value")
     render()
