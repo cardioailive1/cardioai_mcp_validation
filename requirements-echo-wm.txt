@@ -5,3 +5,4 @@ scipy>=1.10
 pyarrow>=14          # manifest and clip tables (parquet)
 pydicom>=2.4         # echo cines (multi-frame DICOM)
 openpyxl>=3.1        # view-labelling and label-audit sheets
+flask>=3.0          # Echo wall-motion serving endpoint and test_serving_container
