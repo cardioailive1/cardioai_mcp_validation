@@ -1,15 +1,15 @@
 # Echo Phase 2 — Mayo clinical examination identity decision brief
 
-**Prepared:** December 2, 2026  
+**Prepared:** December 2, 2026; updated December 4, 2026  
 **Study:** CA-AGENTS-VAL-PHASE2  
-**Status:** **DRAFT — decision requested; not clinically approved**  
+**Status:** **Engineering comparison candidate built with Sampson's authorization; clinical decisions pending**  
 **Disclosure:** This document intentionally contains no patient identifiers, unsuppressed small-cell statistics, or unapproved examination-level evidence. Add quantitative exhibits only after Mayo's cumulative disclosure review.
 
 ## 1. Decision sought
 
-Confirm whether a narrowly defined subset of conventional transthoracic echocardiograms (TTEs) recorded in EIMS and Epic can be treated as **two source representations of the same physical examination**. If not, establish how to distinguish true repeated acquisitions, separate examinations, and unresolved records. Define the evidence, clinician adjudication, method hierarchy, and source policy needed **before** incorporating EIMS LVEDV/LVESV results into a new version of the saved Echo cohort.
+Confirm whether a narrowly defined subset of conventional transthoracic echocardiograms (TTEs) recorded in EIMS and Epic can be treated as **two source representations of the same physical examination**. If not, establish how to distinguish true repeated acquisitions, separate examinations, and unresolved records. Define the evidence, clinician adjudication, method hierarchy, and source policy needed **before** incorporating EIMS LVEDV/LVESV results into a *clinically approved* Echo reference cohort.
 
-**No approval is being presumed.** The saved cohort, thresholds, examination-selection policy, reference locks and model scoring remain unchanged.
+**Authorization scope:** Sampson authorized creation of a separately named, provisional EIMS–Epic cohort **for engineering comparison only** (December 4, 2026 email). This is not clinical examination-identity sign-off, a validation reference, a scoring input, or permission to lock the cohort. The original saved cohort, completeness thresholds and clinical selection gates remain unchanged.
 
 ## 2. Background and observed evidence
 
@@ -21,7 +21,7 @@ An additional hypothesis test found a highly consistent recorded-time relationsh
 
 This strongly motivates cross-system examination-identity review, but **cannot by itself prove physical exam identity**. It is not yet established whether the timestamps represent acquisition time, a shared administrative event, or an ingestion transformation.
 
-The provisional read-only crosswalk applies restrictive conditions to generate *adjudication candidates*, not approved matches. In its local what-if comparison, LVESV completeness improves meaningfully but remains below the existing target. LVEDV completeness is disclosure-suppressed and must not be assumed to have failed or passed.
+The provisional crosswalk applies restrictive conditions to generate *adjudication candidates*, not approved matches. Its create-only engineering cohort, `echo_analytic_phase2_eims_epic_provisional_v1`, has been persisted separately in BigQuery's `temp_tables` dataset and independently verified against the unchanged original. The engineering candidate improves LVESV completeness but remains below the existing target. LVEDV completeness is disclosure-suppressed and must not be assumed to have failed or passed.
 
 **Quantitative evidence:** Candidate counts, exact completeness, incremental LV volumes, rare exception counts, and any combination of these tables are **held for separate Mayo disclosure clearance**. The current program reports use a local small-cell/complementary screen, not an authorization to distribute data.
 
@@ -74,14 +74,14 @@ For each adjudicated case, the reviewer should record the disposition, accepted 
 
 ## 6. Approval gates and next actions
 
-**Before any data change:**
+**Before any clinical reference, policy change, lock or scoring operation:**
 
 - Confirm source-system timestamps and identifier namespaces with Mayo data stewards.
 - Receive the remaining DICOM/image data and verify image linkage to the proposed records.
 - Clinically adjudicate a documented sample covering provisional candidates **and** timestamp exceptions, competing studies, and potential repeats; review how the method would behave outside this saved cohort.
 - Record signed policy for source selection, repeat acquisitions, accepted TTE scope, EIMS volume method hierarchy, and model-specific exceptions.
 - Complete cumulative disclosure review of any aggregate tables proposed for distribution.
-- Preserve the original cohort. After authorization, build a **new, separately named cohort version** using approved, tested selection logic and validate it against the saved version.
+- Preserve the original cohort and Sampson-authorized **engineering comparison** version. Once clinical authorization is recorded, build a separate **clinically approved version** using the signed, tested matching rules; do not silently relabel or overwrite the provisional engineering table.
 
 **Still withheld:** wall-motion reference adjudication, DICOM-linked model image validation, locking the validation reference and scoring agent/model outputs.
 
@@ -96,10 +96,11 @@ The existing create-only versioned cohort workflow currently implements the **co
 | EIMS volume measurement precedence | Pending | Pending |
 | DICOM study crosswalk and clinical image identity | Pending | Pending |
 | Model-specific completeness exceptions | Pending | Pending |
-| Authorization for separate versioned cohort build | **Not authorized** | Pending |
+| Engineering candidate comparison build only | **Authorized by Sampson (email, December 4, 2026)**; provisional cohort built and independently verified; no clinical approval implied | Sampson's email; formal sign-off not claimed |
+| Authorization for clinically adjudicated reference cohort / policy adoption | **Not authorized** | Pending |
 | Authorization for model validation scoring | **Not authorized** | Pending |
 
-**Requested meeting outcome:** Mayo confirms the evidence required for an acceptable examination crosswalk, determines which decisions require clinician adjudication, and identifies owners for the source, imaging, and exception approvals. No immediate change to the cohort is requested.
+**Requested meeting outcome:** Mayo confirms the evidence required for an acceptable examination crosswalk, determines which decisions require clinician adjudication, and identifies owners for the source, imaging, and exception approvals. The engineering comparison is already saved; no clinical promotion, lock or scoring is requested.
 
 ---
 
