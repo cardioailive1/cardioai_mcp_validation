@@ -133,6 +133,19 @@ python scripts/deid_request.py --modality mri echo --out /workspace/deid   # CSV
 
 8. **Export** only `weights.pt`, `thresholds.json` and `model_card.json`. Manifests, waveforms and per-ECG predictions stay in MCP.
 
+### ECG 5 read rule (signed 2026-12-04)
+
+STEMI and acute MI positives count only when that ECG's confirmed read describes them; other code + troponin positives are masked, not negatives. New manifests built with `build_manifest` apply it. An existing v1 manifest is relabelled without a rebuild:
+
+```bash
+python -m ecg_training.relabel \
+    --manifest exports/ecg/manifest_training_v1.parquet \
+    --reads exports/ecg/intermediate/ecg_candidates_with_sites.parquet --text-col diagnosis_statement \
+    --out exports/ecg/manifest_training_v2.parquet
+```
+
+It prints counts per split (positives kept, positives masked) and writes `manifest_training_v2_relabel_counts.csv`. Retrain on v2 (steps 5-7). The Phase 2 reference applies the same rule when scoring (`ecg_training/reference.py`, called by `scripts/evaluate_cohorts.py`).
+
 ## 3. Phase 2 validation
 
 1. Score the locked cohort inside MCP with the exported bundle and the same `ecg_training/runtime` code. Write `cardioai_work.ecg_predictions` with these columns:

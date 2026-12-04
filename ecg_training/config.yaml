@@ -32,6 +32,17 @@ labels:
   #   - the fallback limits below apply to troponin T codes only (concept set troponin_t); TnI needs its own range_high
   #   - before the ICD-10 switch, an acute MI ECG is masked for STEMI (ICD-9 410.x has no STEMI code)
   stemi_icd10_from: '2015-10-01'
+  # Signed by the clinical lead, Tamanna Nahar, 2026-12-04 (sign-off sheet ECG 5a-c), after the 50-ECG sample review
+  # (annotation/stemi_read_review.py: STEMI visible on 4 of 50 code-only STEMI ECGs, 8%, 95% CI 3-19%):
+  #   - stemi = 1 also needs THIS ECG's confirmed read to describe ST elevation, acute injury or STEMI (stemi_read_regex,
+  #     affirmed in its sentence by report_context). A code + troponin STEMI ECG whose read does not -> NULL (masked),
+  #     never 0.
+  #   - acute_mi = 1 also needs the read to describe acute ischaemic change (acute_mi_read_regex); otherwise masked.
+  #   - negatives (stemi = 0, acute_mi = 0) are unchanged. The Phase 2 reference uses the same rule
+  #     (ecg_training/reference.py: ref_stemi, ref_acute_mi).
+  mi_requires_read: true
+  stemi_read_regex: '(?i)(st[- ]?(segment )?elevation|acute (myocardial )?infarct\w*|acute mi\b|\bstemi\b|injury current|\binjury\b)'
+  acute_mi_read_regex: '(?i)(st[- ]?(segment )?(elevation|depression)|acute (myocardial )?infarct\w*|acute mi\b|\bn?stemi\b|injury current|\binjury\b|t[- ]?wave inversion|inverted t[- ]?waves?|ischemi\w*|ischaemi\w*)'
   # af    = 1 : confirmed (over-read) statement says atrial fibrillation or flutter on THIS tracing
   #       = 0 : not mentioned, or negated ("no evidence of", "not seen"), historical ("history of", "on the prior
   #             tracing") or resolved ("no longer present", "has resolved")
