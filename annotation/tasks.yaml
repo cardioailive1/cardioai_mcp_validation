@@ -154,7 +154,7 @@ label_audit:
       values: {}
     echo:
       concepts:
-        wma: 'hypo-?kine\w*|\ba-?kine\w*|dys-?kine\w*|aneurysm\w*|wall[- ]motion abnormalit\w*|regional wall[- ]motion'
+        wma: 'hypo-?kine\w*|\ba-?kine\w*|dys-?kine\w*|aneurysm\w*|wall[- ]motion abnormalit\w*|abnormal regional wall[- ]motion|regional wall[- ]motion (?:abnormalit\w*|(?:is|was|appears) (?:abnormal|impaired|reduced))'
         global: '\b(global|globally|diffuse|diffusely|generali[sz]ed)\b'
         wm_normal: 'normal (regional |segmental )?wall[- ]motion|wall[- ]motion (is|was|appears) normal|normally contracting'
       territory_walls:            # its own wall words -> territory (AHA); 'septal' and 'apical' count for more than one
