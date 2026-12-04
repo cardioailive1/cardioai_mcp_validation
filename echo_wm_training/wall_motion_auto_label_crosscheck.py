@@ -153,11 +153,6 @@ def compare_echo_auto_labels(
         counts = tally[field]
         yes = counts["agree_positive"] + counts["agree_negative"]
         both = yes + counts["disagree"]
-        parser = both + counts["parser_only"] + (
-            # auditor U may coexist with parser present; do not infer from
-            # coarse disjoint status. Calculate independently below.
-            0
-        )
         source_parser = sum(
             _binary(row[field]) is not None for row in main
         )
