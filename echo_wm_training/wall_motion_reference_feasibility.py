@@ -72,11 +72,11 @@ def _safe_counts(private: pd.DataFrame, *, n: int, threshold: int) -> pd.DataFra
             ),
             "n_normal": (
                 "suppressed" if suppress else
-                (str(row.n_normal) if pd.notna(row.n_normal) else "not_applicable")
+                (str(int(row.n_normal)) if pd.notna(row.n_normal) else "not_applicable")
             ),
             "n_abnormal": (
                 "suppressed" if suppress else
-                (str(row.n_abnormal) if pd.notna(row.n_abnormal) else "not_applicable")
+                (str(int(row.n_abnormal)) if pd.notna(row.n_abnormal) else "not_applicable")
             ),
             "status": "SUPPRESSED" if suppress else "DISCLOSURE_REVIEW_REQUIRED",
             "exam_match_status": "UNVERIFIED",
