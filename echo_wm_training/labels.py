@@ -34,6 +34,7 @@ import math
 import re
 from typing import Dict, List, Optional, Set, Tuple
 
+from cardioai_mcp.report_text_normalization import normalize_echo_report_breaks
 from .runtime.segments import N_SEG, SEGMENTS, TERRITORIES, territory_labels
 
 _CLAUSE = re.compile(r"[.;\n]+|(?<=\D)\.(?=\s)")
@@ -65,6 +66,8 @@ _RESOLVED = re.compile(r"\b(?:has|have|had)?\s*(?:since\s+)?resolved\b|\bno long
 _LEVEL_NOT_SEG = re.compile(r"^\W+(?:[a-z]+\W+)?(?:thromb|clot|mass|trabecul|view|window|imag|foreshort|"
                             r"(?:two|three|four|2|3|4|long)[- ]?(?:chamber|axis))")
 _GLOBAL = re.compile(r"\b(global(?:ly)?|diffuse(?:ly)?|generali[sz]ed)\b[\w\s,-]{0,40}?\bhypo-?kine")
+_EXPLICIT_SEGMENT_GROUP = re.compile(r"\bsegments?\b")
+
 _NORMAL_WM = re.compile(r"\bno (?:other |further )?(?:definite |significant )?(?:regional |segmental )?wall[- ]motion abnormalit|"
                         r"\bnormal (?:regional |segmental |left ventricular )?wall[- ]motion|\bwall[- ]motion (?:is|was|appears) normal|"
                         r"\bno (?:other )?(?:regional|segmental) (?:wall[- ]motion )?(?:abnormalit|dysfunction)")
@@ -138,12 +141,23 @@ def _read_clause(clause: str) -> Tuple[Dict[int, int], Set[int]]:
             last_wall = True
             pending_levels_pos = None
         else:                                          # severity
-            if pending_levels_pos is not None and not last_wall and levels:
-                # "apical segments are akinetic", "the basal segments are hypokinetic": a level with no wall
+            if (
+                pending_levels_pos is not None
+                and not last_wall and levels
+                and _EXPLICIT_SEGMENT_GROUP.search(
+                    clause[pending_levels_pos:p]
+                )
+            ):
+                # Only explicitly grouped segments may expand an entire level.
                 segs = [s for lv in levels for w in ("A", "AS", "IS", "I", "IL", "AL") for s in _SEG[lv][w]]
                 groups.append((pending_levels_pos, sorted(set(segs + ([17] if "AP" in levels else [])))))
             levels, last_wall, pending_levels_pos = set(), False, None
-    if pending_levels_pos is not None and levels and sev_first:
+    if (
+        pending_levels_pos is not None and levels and sev_first
+        and _EXPLICIT_SEGMENT_GROUP.search(
+            clause[pending_levels_pos:pending_levels_pos + 70]
+        )
+    ):
         segs = [s for lv in levels for w in ("A", "AS", "IS", "I", "IL", "AL") for s in _SEG[lv][w]]
         groups.append((pending_levels_pos, sorted(set(segs + ([17] if "AP" in levels else [])))))
     out: Dict[int, int] = {}
@@ -166,7 +180,7 @@ def parse_report(text: Optional[str], unmentioned_normal: bool = True) -> Dict[s
     if not isinstance(text, str) or not text.strip():
         out.update({k: nan for k in ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "wmsi")})
         return out
-    t = text.lower()
+    t = normalize_echo_report_breaks(text).lower()
     scores: Dict[int, int] = {}
     hedged: Set[int] = set()
     kept: List[str] = []
