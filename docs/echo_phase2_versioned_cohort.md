@@ -530,6 +530,58 @@ semantics, identifier namespaces, DICOM crosswalk and de-ID authorization
 confirmation; Dr. Tamanna owns clinical exam/repeat policy, volume
 method selection, model exceptions and the echo sign-off sheet.
 
+## Independent automatic echo report-label comparison (read only)
+
+After the first strict parsing feasibility check, compare it against the
+existing, **independent rule-based** `annotation.auto_audit.AutoAuditor("echo")`.
+This auditor uses a distinct vocabulary/negation engine from the training
+parser and is the protocol's Tier-0 second reading, not a clinical model or
+truth set. It does NOT return WMSI. The code runs on the **saved candidate
+cohort report text** only, without any DICOM images, scoring, reference
+locking or BigQuery writes.
+
+```bash
+git pull
+python -m pytest -q tests/test_wall_motion_auto_label_crosscheck.py
+```
+
+In the Mayo MCP IPython session with `eng` and `study` already initialized:
+
+```python
+from echo_wm_training.wall_motion_auto_label_crosscheck import (
+    run_echo_auto_label_crosscheck,
+)
+
+auto_check = run_echo_auto_label_crosscheck(eng, study)
+print(auto_check.status)
+print(auto_check.exam_match_status)
+print(auto_check.wmsi_status)
+print(auto_check.safe_summary.to_string(index=False))
+```
+
+All raw report text, `auto_check.private_summary` and
+`auto_check.private_disagreement_queue` stay in the authorized Mayo MCP
+workspace. Never print, export, screenshot or share private case labels,
+patient/day identifiers or exact counts outside MCP. The queue has blank
+review fields and contains **only** disagreement, single-reader-only and
+uncertain cases. It intentionally omits the source text to limit copying
+of clinical content; authorized reviewers should consult the original
+source only within MCP. `auto_check.safe_summary` applies joint
+primary/complementary suppression within each endpoint but still
+requires **cumulative disclosure review** before any external report.
+
+Compare per-endpoint label coverage and agreement on *mutually labeled*
+cases, not just agreement across the full cohort (most reports may be
+unlabeled). Independent-reader agreement is **not clinical accuracy**;
+it is insufficient to approve exams, positive/negative class
+denominators or wall-motion power. Continue with the formal
+`annotation.label_audit sample echo` human-audit process (including
+blinded verification and cardiologist adjudication) only after the
+reference/sign-off criteria and reviewer workflow are authorized by
+Dr. Tamanna. For automatic **image-view** labels, the separate
+`echo_wm_training/view_sources.py` workflow requires the incoming DICOM
+data and is not part of this report-only check.
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
