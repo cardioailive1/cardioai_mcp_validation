@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
+from cardioai_mcp.report_text_normalization import normalize_echo_report_breaks
+
 from .select import load_tasks
 
 U, NM = "U", "NM"
@@ -92,6 +94,8 @@ class AutoAuditor:
 
     def evidence(self, text: str) -> str:
         """Sentences mentioning any label's terms (what the reader should look at; not the answer)."""
+        if self.modality == "echo":
+            text = normalize_echo_report_breaks(text)
         pats = list(self.concepts.values()) + [re.compile(v, re.I) for v in (self.m.get("values") or {}).values()]
         keep = [s for s in sentences(text) if any(p.search(s) for p in pats)]
         return "\n".join(dict.fromkeys(keep))[:4000]
@@ -112,7 +116,7 @@ class AutoAuditor:
         if self.modality == "mri":
             return self._read_mri(text)
         if self.modality == "echo":
-            return self._read_echo(text)
+            return self._read_echo(normalize_echo_report_breaks(text))
         return self._read_ecg(text)
 
     def _read_mri(self, text: str) -> Dict[str, object]:

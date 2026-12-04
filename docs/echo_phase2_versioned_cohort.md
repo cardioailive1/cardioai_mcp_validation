@@ -582,6 +582,69 @@ Dr. Tamanna. For automatic **image-view** labels, the separate
 `echo_wm_training/view_sources.py` workflow requires the incoming DICOM
 data and is not part of this report-only check.
 
+## December 4 synthetic fixes: auto-label disagreement investigation
+
+Restricted manual review of the five direct Echo auto-label disagreements
+showed two **engineering** label-rule defects, plus encoded newline tokens
+(`%0a`) within source report text. The cases involved (a) a bare
+"regional wall motion" phrase within an otherwise normal-wall-motion
+description incorrectly marked positive by the independent auditor,
+and (b) basal septal hypokinesis with an encoded break before "septum"
+incorrectly expanding the parser's abnormality to every basal segment,
+including the unrelated LCx territory.
+
+The nonclinical patches:
+
+- Normalize **only** encoded CR/LF markers at the common source-text
+  boundary. Word-wrapped anatomy remains adjacent; numeric/table rows
+  retain separators. Do not blanket URL-decode report text.
+- Restrict full-level segment expansion to explicit "segments"
+  wording, preserving the established apical aneurysm rule.
+- Do not treat the mere mention of "regional wall motion" as a
+  positive abnormality in the independent auditor; require an
+  abnormality/reduced/impaired qualifier or a true severity term.
+
+These are **pending test and data rerun**, not clinical acceptance of
+the changed labels. They do not modify the original or provisional
+BigQuery cohorts and do not authorize populating `ref_*`, DICOM
+matching, model scoring, or clinical reference locks.
+
+Inside Mayo MCP:
+
+```bash
+git pull
+python -m pytest -q \
+  tests/test_echo_report_encoded_break_regressions.py \
+  tests/test_echo_wm.py \
+  tests/test_wall_motion_auto_label_crosscheck.py \
+  tests/test_label_audit.py
+```
+
+Restart IPython after `git pull` (both parser and audit configuration
+were updated), then run the read-only comparison again:
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.wall_motion_auto_label_crosscheck import (
+    run_echo_auto_label_crosscheck,
+)
+study = load_study()
+eng = make_engine("bigquery", study)
+auto_check = run_echo_auto_label_crosscheck(eng, study)
+print(auto_check.status)
+print(auto_check.safe_summary.to_string(index=False))
+```
+
+Only disclosure-screened aggregates may be shown for review; cumulative
+Mayo disclosure approval is still required to distribute them.
+Patient identifiers, report excerpts, private disagreement queues and
+case-specific counts remain exclusively within MCP. Verify that
+disagreements on normal wall motion and the encoded septal anatomy
+are resolved; investigate any other disagreements before updating a
+clinical label policy. A blinded independent human audit remains
+necessary even if the two automatic algorithms now agree.
+
 ## Required review before any write
 
 1. Obtain and verify an independently signed clinical decision approving the exact conservative same-day-source exam policy, the EIMS method hierarchy, and model-specific exceptions. Keep the approval document in MCP. The preflight does **not** itself authorize a rebuild.
