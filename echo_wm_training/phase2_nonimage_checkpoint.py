@@ -190,13 +190,19 @@ def run_phase2_nonimage_checkpoint(
     study: dict,
     *,
     audit_dir: str | Path,
+    expected_n: int = 1500,
 ) -> pd.DataFrame:
-    """Read the named provisional BigQuery table + existing MCP-private files."""
+    """Read the named provisional BigQuery table + existing MCP-private files.
+
+    Default enforces the real 1,500-row cohort. Override expected_n only
+    for synthetic, offline tests with deliberately smaller fixtures.
+    """
     if study.get("study_id") != _STUDY:
         raise ValueError("Unexpected study ID")
     candidate = eng.read_table(_COHORT)
     return inspect_phase2_nonimage_checkpoint(
         candidate,
         audit_dir,
+        expected_n=expected_n,
         small_cell=int(study.get("small_cell", 11)),
     )
