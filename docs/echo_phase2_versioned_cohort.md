@@ -696,3 +696,56 @@ python -m pytest -q tests/test_echo_phase2_stage2_preflight.py tests/test_echo_p
 ```
 
 These synthetic tests cover source conflicts, preservation of all existing data, small-cell suppression, expected cohort size, create-only behavior, stale-source rejection, and failure without approval.
+
+
+## December 4 — saved audit snapshot / non-image continuation checkpoint
+
+The restricted Mayo MCP audit-preparation snapshot is **not** a reference set
+and is not an approved clinical audit. Use the read-only engineering integrity
+check below to verify that its patient-day mapping, report texts, sample and
+stored strict-parser labels still correspond to the existing separately saved
+provisional BigQuery cohort. This check makes no new reference assignments,
+performs no model scoring, and does not write or change either cohort.
+
+Run inside authorized Mayo MCP after pulling the latest
+`validation/echo-wm-mcp` code. Supply the **already approved private** local
+snapshot directory (the same `out` used when storing the audit preparation).
+The file paths and clinical contents must not be copied outside MCP.
+
+```python
+from cardioai_mcp.config import load_study
+from cardioai_mcp.engine import make_engine
+from echo_wm_training.phase2_nonimage_checkpoint import (
+    run_phase2_nonimage_checkpoint,
+)
+
+study = load_study()
+eng = make_engine("bigquery", study)
+# out = Path(r"C:/your-approved-MCP-private-dir/echo_phase2_audit_prep_v1")
+checks = run_phase2_nonimage_checkpoint(eng, study, audit_dir=out)
+print(checks.to_string(index=False))
+```
+
+Files expected in `out`: `manifest.parquet`, `audit_preview.csv`,
+`patient_day_mapping.parquet`, and `metadata.json`. They contain
+restricted report or identity data. The helper checks the snapshot metadata,
+patient-day mapping, original report text, sample label integrity, current
+parser compatibility and existing reference inventory. It only returns
+non-count status codes, not patient identifiers, source snippets or class
+counts. Any source mismatch **raises**, rather than silently aligning by
+BigQuery row position. `STALE_REBUILD_PREP` means the snapshot's labels
+must be rebuilt under current rules before authorized review.
+
+Expected outstanding governance gates are Mayo confirmation of EIMS/Epic
+source/exam semantics, ECHO_TEST_FPK-to-DICOM StudyInstanceUID linkage, Echo
+reference-rule approval by Dr. Tamanna, report-derived label adjudication,
+and subsequent exam-matched normal/abnormal power assessment. The existing
+snapshot does not record the exact git revision; preserve that in the formal
+approved audit provenance when it begins. **No human clinical audit or
+scoring is authorized by passing this engineering checkpoint.**
+
+Synthetic tests (run in the repository's existing Python environment):
+
+```bash
+python -m pytest -q tests/test_phase2_nonimage_checkpoint.py
+```
