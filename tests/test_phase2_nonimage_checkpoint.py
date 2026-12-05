@@ -144,10 +144,22 @@ def test_runner_does_not_write_bigquery(tmp_path):
             raise AssertionError("Must never write to BigQuery")
 
     engine = FakeEngine()
+    # The production default must not accept the three-row synthetic fixture.
+    with pytest.raises(ValueError, match="cardinality or schema"):
+        run_phase2_nonimage_checkpoint(
+            engine,
+            {"study_id": "CA-AGENTS-VAL-PHASE2", "small_cell": 1},
+            audit_dir=tmp_path,
+        )
+    # Only tests explicitly opt into a smaller, entirely synthetic cohort.
     result = run_phase2_nonimage_checkpoint(
         engine,
         {"study_id": "CA-AGENTS-VAL-PHASE2", "small_cell": 1},
         audit_dir=tmp_path,
+        expected_n=3,
     )
     assert result.iloc[-1]["status"] == "NOT_AUTHORIZED"
-    assert engine.read == ["echo_analytic_phase2_eims_epic_provisional_v1"]
+    assert engine.read == [
+        "echo_analytic_phase2_eims_epic_provisional_v1",
+        "echo_analytic_phase2_eims_epic_provisional_v1",
+    ]
