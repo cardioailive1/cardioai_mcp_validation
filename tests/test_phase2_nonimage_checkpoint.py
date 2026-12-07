@@ -249,3 +249,71 @@ def test_provenance_refuses_stale_parser_snapshot(tmp_path, monkeypatch):
             tmp_path, checks, repo_dir=tmp_path
         )
     assert not (tmp_path / p.PROVENANCE_FILE).exists()
+
+
+@pytest.mark.parametrize("git_branch", [
+    "validation/echo-wm-mcp",
+    "echo-wm-mcp",
+])
+def test_provenance_records_actual_accepted_fork_or_source_branch(
+    tmp_path, monkeypatch, git_branch,
+):
+    candidate, _, _ = _fixture(tmp_path)
+    from echo_wm_training import phase2_audit_provenance as p
+
+    def fake_git(args, **kwargs):
+        command = tuple(args[4:])
+        if command == ("rev-parse", "HEAD"):
+            return "b" * 40 + "\n"
+        if command == ("symbolic-ref", "--short", "HEAD"):
+            return git_branch + "\n"
+        if command == ("status", "--porcelain", "--untracked-files=no"):
+            return ""
+        raise AssertionError(f"Unexpected git command: {command!r}")
+
+    monkeypatch.setattr(p.subprocess, "check_output", fake_git)
+    checks = inspect_phase2_nonimage_checkpoint(
+        candidate, tmp_path, expected_n=3, small_cell=1
+    )
+    assert p.record_verified_snapshot_provenance(
+        tmp_path, checks, repo_dir=tmp_path
+    ) == "VERIFICATION_REVISION_RECORDED_NOT_CREATION"
+    saved = json.loads((tmp_path / p.PROVENANCE_FILE).read_text())
+    assert saved["git_branch"] == git_branch
+    assert saved["verification_code_commit"] == "b" * 40
+    assert saved["creation_code_commit"] is None
+    assert p.inspect_snapshot_provenance(tmp_path) == (
+        "VERIFICATION_REVISION_RECORDED_NOT_CREATION"
+    )
+
+
+@pytest.mark.parametrize("branch_name, tracked_changes", [
+    ("main", False),
+    ("feature/not-the-validation-branch", False),
+    ("echo-wm-mcp", True),
+])
+def test_provenance_rejects_unapproved_branch_or_dirty_tracked_worktree(
+    tmp_path, monkeypatch, branch_name, tracked_changes,
+):
+    candidate, _, _ = _fixture(tmp_path)
+    from echo_wm_training import phase2_audit_provenance as p
+
+    def fake_git(args, **kwargs):
+        command = tuple(args[4:])
+        if command == ("rev-parse", "HEAD"):
+            return "c" * 40
+        if command == ("symbolic-ref", "--short", "HEAD"):
+            return branch_name
+        if command == ("status", "--porcelain", "--untracked-files=no"):
+            return " M annotation/tasks.yaml" if tracked_changes else ""
+        raise AssertionError(f"Unexpected git command: {command!r}")
+
+    monkeypatch.setattr(p.subprocess, "check_output", fake_git)
+    checks = inspect_phase2_nonimage_checkpoint(
+        candidate, tmp_path, expected_n=3, small_cell=1
+    )
+    with pytest.raises(ValueError, match="(checked-out|uncommitted)"):
+        p.record_verified_snapshot_provenance(
+            tmp_path, checks, repo_dir=tmp_path
+        )
+    assert not (tmp_path / p.PROVENANCE_FILE).exists()
