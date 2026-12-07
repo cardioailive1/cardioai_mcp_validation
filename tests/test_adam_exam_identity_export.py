@@ -137,7 +137,7 @@ def test_refuses_missing_source_test_row():
 def test_rejects_repository_export(tmp_path, monkeypatch):
     packet, diagnostic, tests = _fixtures()
     monkeypatch.setattr(ex, "__file__", str(tmp_path / "module.py"))
-    with pytest.raises(ValueError, match="inside Git"):
+    with pytest.raises(ValueError, match="Refusing to export restricted records into Git"):
         ex.write_adam_exam_identity_package(
             packet, diagnostic, tests, shared_root=tmp_path,
         )
