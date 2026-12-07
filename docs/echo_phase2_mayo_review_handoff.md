@@ -33,7 +33,7 @@ distribution merely because the local code suppressed small cells.
   `screening_disposition`, and all six clinical decision fields were
   confirmed blank. Screening candidates are **not** confirmed matching exams.
 
-## Adam / source-system and image-data stewardship
+For a create-only, restricted source-examination evidence package and the exact\nMayo MCP export commands, see\n[Adam examination-identity export instructions](echo_phase2_adam_export.md).\nThe existing label-audit preparation must remain separate and untouched.\n\n## Adam / source-system and image-data stewardship
 
 **Requested decision:** How can one prove the identity of a *physical*
 conventional TTE across EIMS, Epic, and delivered DICOM? Return either an
