@@ -262,7 +262,7 @@ def test_provenance_records_actual_accepted_fork_or_source_branch(
     from echo_wm_training import phase2_audit_provenance as p
 
     def fake_git(args, **kwargs):
-        command = tuple(args[4:])
+        command = tuple(args[3:])
         if command == ("rev-parse", "HEAD"):
             return "b" * 40 + "\n"
         if command == ("symbolic-ref", "--short", "HEAD"):
@@ -299,7 +299,7 @@ def test_provenance_rejects_unapproved_branch_or_dirty_tracked_worktree(
     from echo_wm_training import phase2_audit_provenance as p
 
     def fake_git(args, **kwargs):
-        command = tuple(args[4:])
+        command = tuple(args[3:])
         if command == ("rev-parse", "HEAD"):
             return "c" * 40
         if command == ("symbolic-ref", "--short", "HEAD"):
