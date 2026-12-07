@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from .labels import parse_report
+from .phase2_audit_provenance import inspect_snapshot_provenance
 from .wall_motion_reference_feasibility import inspect_wall_motion_reference_feasibility
 
 _COHORT = "echo_analytic_phase2_eims_epic_provisional_v1"
@@ -174,7 +175,7 @@ def inspect_phase2_nonimage_checkpoint(
             "CHECK_OK" if current_labels_match else "STALE_REBUILD_PREP"
         )),
         ("audit_sample", "PREPARED_NOT_CLINICALLY_ADJUDICATED"),
-        ("audit_code_revision", "NOT_RECORDED_IN_EXISTING_SNAPSHOT"),
+        ("audit_code_revision", inspect_snapshot_provenance(folder)),
         ("clinical_rule_signoff", "AWAIT_TAMANNA_APPROVAL"),
         ("eims_epic_exam_identity", "AWAIT_MAYO_SOURCE_CONFIRMATION"),
         ("eims_fpk_to_dicom_identity", "AWAIT_IMAGE_DELIVERY_AND_LINKAGE"),

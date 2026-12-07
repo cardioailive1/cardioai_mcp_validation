@@ -163,3 +163,89 @@ def test_runner_does_not_write_bigquery(tmp_path):
         "echo_analytic_phase2_eims_epic_provisional_v1",
         "echo_analytic_phase2_eims_epic_provisional_v1",
     ]
+
+
+def test_records_verification_revision_without_claiming_snapshot_creation(
+    tmp_path, monkeypatch,
+):
+    candidate, _, _ = _fixture(tmp_path)
+    from echo_wm_training import phase2_audit_provenance as p
+
+    monkeypatch.setattr(
+        p, "_repo_state",
+        lambda _: ("a" * 40, "validation/echo-wm-mcp"),
+    )
+    checks = inspect_phase2_nonimage_checkpoint(
+        candidate, tmp_path, expected_n=3, small_cell=1
+    )
+    originals = {
+        name: (tmp_path / name).read_bytes()
+        for name in (
+            "manifest.parquet", "audit_preview.csv",
+            "patient_day_mapping.parquet", "metadata.json",
+        )
+    }
+    status = p.record_verified_snapshot_provenance(
+        tmp_path, checks, repo_dir=tmp_path
+    )
+    assert status == "VERIFICATION_REVISION_RECORDED_NOT_CREATION"
+    sidecar = tmp_path / p.PROVENANCE_FILE
+    record = json.loads(sidecar.read_text())
+    assert record["verification_code_commit"] == "a" * 40
+    assert record["creation_code_commit"] is None
+    assert record["scoring_authorized"] is False
+    assert set(record["sha256"]) == set(originals)
+    assert all((tmp_path / name).read_bytes() == data for name, data in originals.items())
+
+    second = p.record_verified_snapshot_provenance(
+        tmp_path, checks, repo_dir=tmp_path
+    )
+    assert second == status
+    after = inspect_phase2_nonimage_checkpoint(
+        candidate, tmp_path, expected_n=3, small_cell=1
+    ).set_index("check")["status"]
+    assert after["audit_code_revision"] == status
+
+
+def test_provenance_rejects_changed_data_after_recording(tmp_path, monkeypatch):
+    candidate, _, _ = _fixture(tmp_path)
+    from echo_wm_training import phase2_audit_provenance as p
+
+    monkeypatch.setattr(
+        p, "_repo_state",
+        lambda _: ("a" * 40, "validation/echo-wm-mcp"),
+    )
+    checks = inspect_phase2_nonimage_checkpoint(
+        candidate, tmp_path, expected_n=3, small_cell=1
+    )
+    p.record_verified_snapshot_provenance(
+        tmp_path, checks, repo_dir=tmp_path
+    )
+    metadata_file = tmp_path / "metadata.json"
+    metadata_file.write_text(metadata_file.read_text() + "\n")
+    with pytest.raises(ValueError, match="saved verification hashes"):
+        inspect_phase2_nonimage_checkpoint(
+            candidate, tmp_path, expected_n=3, small_cell=1
+        )
+
+
+def test_provenance_refuses_stale_parser_snapshot(tmp_path, monkeypatch):
+    candidate, manifest, preview = _fixture(tmp_path)
+    from echo_wm_training import phase2_audit_provenance as p
+
+    manifest.loc[0, "wma_any"] = 1.0
+    preview.loc[0, "auto_wma_any"] = 1.0
+    manifest.to_parquet(tmp_path / "manifest.parquet", index=False)
+    preview.to_csv(tmp_path / "audit_preview.csv", index=False)
+    checks = inspect_phase2_nonimage_checkpoint(
+        candidate, tmp_path, expected_n=3, small_cell=1
+    )
+    monkeypatch.setattr(
+        p, "_repo_state",
+        lambda _: ("a" * 40, "validation/echo-wm-mcp"),
+    )
+    with pytest.raises(ValueError, match="did not pass"):
+        p.record_verified_snapshot_provenance(
+            tmp_path, checks, repo_dir=tmp_path
+        )
+    assert not (tmp_path / p.PROVENANCE_FILE).exists()
