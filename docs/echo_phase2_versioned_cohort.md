@@ -778,8 +778,12 @@ print(run_phase2_nonimage_checkpoint(eng, study, audit_dir=out).to_string(index=
 ```
 
 This explicitly refuses a failed or stale parser checkpoint, a dirty tracked
-Git worktree, a detached/wrong branch, or edits to the saved audit files
-after provenance is recorded. It never modifies the prior four snapshot
+Git worktree, a detached/unrelated branch, or edits to the saved audit files
+after provenance is recorded. The fork branch is
+`validation/echo-wm-mcp`, while the source repository checked out in Mayo
+MCP uses `echo-wm-mcp`. **Both exact branch names are supported**; the
+sidecar records the branch actually checked out with its real 40-character
+commit SHA. Do not switch to the fork's branch just to satisfy provenance. It never modifies the prior four snapshot
 files, never overwrites an existing sidecar, and never creates clinical
 reference labels. The code commit is a verification revision **only**;
 creation revision remains unknown. The hash digests and private path are
