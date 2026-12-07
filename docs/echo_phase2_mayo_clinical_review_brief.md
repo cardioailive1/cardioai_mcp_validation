@@ -124,6 +124,14 @@ Until these dependencies are resolved, the engineering candidate remains
 **non-scoring and unlocked**. Non-image validation preparation can continue
 without asserting clinical reference readiness.
 
+**Engineering handoff prepared December 7, 2026:** See
+[the non-PHI source/clinical handoff checklist](echo_phase2_mayo_review_handoff.md)
+for the designated decision owners, requested source evidence, clinical
+reference rules, and unresolved governance gates. The restricted Mayo
+packet has a populated screening queue and deliberately blank clinical
+decision fields; no clinical approval is implied by those structural
+checks.
+
 ## 7. Decision record (to be completed by Mayo)
 
 | Required decision | Outcome / conditions | Reviewer / signed record |
