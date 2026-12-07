@@ -749,3 +749,85 @@ Synthetic tests (run in the repository's existing Python environment):
 ```bash
 python -m pytest -q tests/test_phase2_nonimage_checkpoint.py
 ```
+
+
+## December 7 — preserve audit snapshot code provenance (create-only)
+
+The initial private audit snapshot did not store the exact code commit used
+at creation. **Do not retroactively claim that the present commit was the
+creation commit.** After re-running the read-only integrity checkpoint with
+the latest code, preserve the current *verification* revision and SHA-256
+hashes of the existing four private files as a create-only, mode-0600
+`engineering_checkpoint_provenance.json` sidecar in the **same approved Mayo
+MCP-private directory**:
+
+```python
+from echo_wm_training.phase2_nonimage_checkpoint import (
+    run_phase2_nonimage_checkpoint,
+)
+from echo_wm_training.phase2_audit_provenance import (
+    record_verified_snapshot_provenance,
+)
+
+checks = run_phase2_nonimage_checkpoint(eng, study, audit_dir=out)
+print(checks.to_string(index=False))
+print(record_verified_snapshot_provenance(out, checks))
+# Recheck: audit_code_revision should now say
+# VERIFICATION_REVISION_RECORDED_NOT_CREATION
+print(run_phase2_nonimage_checkpoint(eng, study, audit_dir=out).to_string(index=False))
+```
+
+This explicitly refuses a failed or stale parser checkpoint, a dirty tracked
+Git worktree, a detached/wrong branch, or edits to the saved audit files
+after provenance is recorded. It never modifies the prior four snapshot
+files, never overwrites an existing sidecar, and never creates clinical
+reference labels. The code commit is a verification revision **only**;
+creation revision remains unknown. The hash digests and private path are
+restricted MCP material; share only the resulting status with the team.
+
+## December 7 — next pending Mayo examination-identity decisions
+
+The existing read-only packet builder has not changed. Within the protected
+MCP session, *if a fresh packet is needed*, run:
+
+```python
+from echo_wm_training.eims_mayo_review_packet import run_mayo_echo_review_packet
+
+packet = run_mayo_echo_review_packet(eng, study)
+print(packet.release_status)
+# Inspect packet.private_adjudication_queue and packet.private_dispositions
+# INSIDE Mayo MCP ONLY; do not export or paste case-level details into chat.
+```
+
+The packet is an **engineering screening worklist**, not clinician-reviewed
+matches. Its `screening_disposition` includes provisional candidates and
+exceptions; `clinical_disposition`, accepted exam and sign-off fields
+are intentionally empty. It records no accepted DICOM linkage.
+
+**Adam / source-data stewardship:** confirm recorded-date semantics and
+whether the EIMS→Epic minute-truncation relationship is provenance or mere
+observed correlation; determine accession, order and encounter namespaces;
+identify a trustworthy FPK→DICOM StudyInstanceUID mapping; confirm data/image
+access and de-identification authorization.
+
+**Dr. Tamanna / clinical review:** sign the Echo report-label rule sheet,
+including handling of explicit normal versus implied normal segments, AHA
+coronary territories, global hypokinesis and repeat TTEs; define handling of
+true duplicate documentation versus a repeated acquisition; approve or reject
+EIMS LVEDV/LVESV methods and source precedence; adjudicate ambiguous
+examination candidates; sign any model-specific completeness exceptions.
+
+**Sampson / governance:** retain the provisional engineering-only version;
+record steward and clinical decisions before considering reference promotion,
+power analysis or scoring. Until verified exam identity and clinically
+reviewed references exist, power is NOT ESTIMABLE and scoring is NOT AUTHORIZED.
+
+Do not share private review queues, report text, case-level evidence, hashes,
+small/suppressed counts, or raw tables outside MCP. Even locally screened
+aggregates require cumulative disclosure clearance before release.
+
+Tests:
+
+```bash
+python -m pytest -q tests/test_phase2_nonimage_checkpoint.py tests/test_eims_mayo_review_packet.py
+```
