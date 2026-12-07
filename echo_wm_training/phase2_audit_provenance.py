@@ -28,7 +28,12 @@ _FILES = (
     "patient_day_mapping.parquet",
     "metadata.json",
 )
-_BRANCH = "validation/echo-wm-mcp"
+# The fork and upstream/source repository intentionally use different branch names.
+# Record the actual checkout rather than rewriting its identity to the fork name.
+_ALLOWED_BRANCHES = frozenset({
+    "validation/echo-wm-mcp",
+    "echo-wm-mcp",
+})
 
 
 def _digests(folder: Path) -> dict[str, str]:
@@ -54,8 +59,11 @@ def _repo_state(repo_dir: Path) -> tuple[str, str]:
 
     sha = run("rev-parse", "HEAD")
     branch = run("symbolic-ref", "--short", "HEAD")
-    if branch != _BRANCH or not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise ValueError("Expected checked-out validation branch and full SHA")
+    if branch not in _ALLOWED_BRANCHES or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError(
+            "Expected checked-out echo-wm-mcp (upstream) or "
+            "validation/echo-wm-mcp (fork) branch and full SHA"
+        )
     # An uncommitted tracked code change could invalidate the revision claim.
     if run("status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Tracked source files have uncommitted changes")
@@ -77,7 +85,7 @@ def inspect_snapshot_provenance(folder: str | Path) -> str:
     if not isinstance(meta, dict) or (
         meta.get("kind") != "ECHO_PHASE2_ENGINEERING_SNAPSHOT_VERIFICATION"
         or meta.get("creation_code_commit") is not None
-        or meta.get("git_branch") != _BRANCH
+        or meta.get("git_branch") not in _ALLOWED_BRANCHES
         or not re.fullmatch(r"[0-9a-f]{40}", str(meta.get("verification_code_commit", "")))
         or meta.get("clinical_reference_approved") is not False
         or meta.get("scoring_authorized") is not False
