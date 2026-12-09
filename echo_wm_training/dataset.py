@@ -30,7 +30,7 @@ def load_config(path: Optional[str] = None) -> dict:
 def make_labels(ev: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     un = bool(cfg["labels"].get("unmentioned_normal", True))
     labs = pd.DataFrame([parse_report(t, un) for t in ev.report_text], index=ev.index)
-    out = pd.concat([ev, labs[["wm_described", "wm_uncertain"] + label_columns()]], axis=1)
+    out = pd.concat([ev, labs[["wm_described", "wm_uncertain", "wm_contradictory"] + label_columns()]], axis=1)
     if "lvef_measured" in out:                       # structured echo measurement first (labels.lvef_source)
         out["lvef"] = out.lvef_measured.where(out.lvef_measured.notna(), out.report_lvef)
     else:

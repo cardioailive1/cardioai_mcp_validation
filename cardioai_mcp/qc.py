@@ -9,12 +9,17 @@ from .config import Cohort
 
 
 def completeness(cohort: Cohort, analytic: pd.DataFrame) -> pd.DataFrame:
+    """Per element. A required element below target that has a signed completeness exception is flagged
+    SIGNED EXCEPTION (target unchanged; the complete-case check in evaluate.complete_case_check must hold)."""
+    exc = {x["element"]: x for x in cohort.raw.get("completeness_exceptions") or []}
     rows = []
     for e in cohort.deck_elements:
         obs = float(analytic[e.name].notna().mean()) if e.name in analytic else 0.0
+        below = obs + 1e-9 < e.expected_completeness
+        flag = ("SIGNED EXCEPTION" if e.name in exc else "BELOW TARGET") if below else ""
         rows.append(dict(element=e.name, domain=e.domain, required=e.required, expected=e.expected_completeness,
-                         observed=obs, gap=obs - e.expected_completeness,
-                         flag="BELOW TARGET" if obs + 1e-9 < e.expected_completeness else ""))
+                         observed=obs, gap=obs - e.expected_completeness, flag=flag,
+                         exception=(f"{exc[e.name]['signed_by']} {exc[e.name]['date']}" if e.name in exc else "")))
     return pd.DataFrame(rows)
 
 
