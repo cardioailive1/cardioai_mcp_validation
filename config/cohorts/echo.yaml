@@ -110,6 +110,9 @@ elements:
   # ---------------- helper: echo report text (MCP de-identified notes) — aux, not a deck element
   - {name: echo_report, aux: true, src: {type: modality, modality: echo, column: report_text, window: [0, 1],
                                           fallback: {type: note_text, note: echo_report_title, window: [0, 1], max_chars: 8000}}}
+  # ---------------- helper: contrast-enhanced TTE (signed 2026-12-09, echo sign-off 5b): kept, flagged, own subgroup.
+  # Named ultrasound-enhancing agents only (an agitated-saline bubble study is not LV contrast).
+  - {name: contrast_study, aux: true, src: {type: derived, expr: "CASE WHEN echo_report IS NULL THEN NULL WHEN echo_report RLIKE '(?i)(definity|optison|lumason|sonovue|perflutren|sulfur hexafluoride|ultrasound[- ]enhancing agent|(lv|left ventricular) opacification|echo ?contrast agent)' THEN 'contrast' ELSE 'no_contrast' END"}}
   # ---------------- IMAGING (10)
   - {name: lvef_expert, domain: imaging, role: reference, description: LV ejection fraction — expert measured, required: true, expected_completeness: 0.98,
      src: {type: index_col, col: lvef_ref}}
@@ -185,6 +188,8 @@ predictions:
   known_limitations:
     - "EchoNet segments the LV only; wall motion comes from the Mayo-trained wall-motion model (internal validation, patients of this cohort never trained it). Segments of a view that was not acquired are not assessed, and a territory with no assessed segment is NULL (excluded, counted)."
     - "Wall-motion reference = the echo report read by echo_wm_training.labels (one reader per study, as reported); hedged reports are excluded. Territory is the AHA standard assignment, not angiography."
+    - "Examination identity, repeated studies and the EIMS LV volumes follow the echo sign-off of 2026-12-09 (section 5): one examination = one finally signed report; an Epic-EIMS match needs patient, date, compatible type, the minute-level timestamp relationship confirmed by Mayo and a one-to-one pair; one index TTE per patient (complete and adequate first); TEE and stress are excluded (TTE CPT codes only); contrast TTEs are kept and reported as a subgroup (contrast_study). Reference implementation: echo_wm_training/exam_match.py. The OMOP index here collapses same-day TTEs into one patient-day."
+    - "LV volumes from EIMS: biplane > 3-D > single-plane, EDV and ESV from the same method of the same exam, visual or estimated values never used, pairs outside 10-500 mL or with ESV >= EDV left out (echo_wm_training.mcp_echo.volume_table)."
     - "Agent EDV is single-plane (A4C) area-length; the reference EDV is usually biplane Simpson. Expect a systematic offset; report Bland-Altman for EDV alongside the chamber-size kappa."
     - "Phase 1 EF values (r 0.96, MAE 3.2, kappa 0.91) are not supported by the training repo, which reports only Dice on one traced frame. Replace them with evaluate_echonet_ef.py output (EchoNet TEST split) before the validation lock; under Plan C the pass threshold depends on them."
 
@@ -210,4 +215,13 @@ endpoints:
     - {id: global_hypokinesis_sens, label: "Global hypokinesis — sensitivity", metric: sensitivity, pred: agent_global_hypokinesis, ref: ref_global_hypokinesis, positive: abnormal, goal: 0.85, direction: ge, phase1: null}
     - {id: global_hypokinesis_spec, label: "Global hypokinesis — specificity", metric: specificity, pred: agent_global_hypokinesis, ref: ref_global_hypokinesis, positive: abnormal, goal: 0.85, direction: ge, phase1: null}
     - {id: wmsi_mae, label: "Wall motion score index MAE vs report", metric: mae, pred: agent_wmsi, ref: ref_wmsi, goal: 0.20, direction: le, phase1: null}
-  subgroups: [gender, age_group, race, site, image_quality, ref_ef_category]
+  subgroups: [gender, age_group, race, site, image_quality, ref_ef_category, contrast_study]
+
+# Completeness exceptions (signed rule 2026-12-09, echo sign-off 5e). Targets above never change. A required
+# element may sit below its target only through an entry here, signed for that element by the clinical lead, and
+# only when (1) it is not a reference or agent input (exception_never; role: reference is refused as well),
+# (2) the gap comes from the source system (source_limitation), and (3) scripts/evaluate_cohorts.py's complete-case
+# check holds: every primary endpoint keeps its pass / fail and its estimate stays in the main 95% CI.
+# Entry: {element: bmi, observed: 0.84, reason: "...", source_limitation: "...", signed_by: "...", date: "YYYY-MM-DD"}
+exception_never: [lvef_expert, wall_motion]   # the images themselves are the agent input, not a deck element
+completeness_exceptions: []

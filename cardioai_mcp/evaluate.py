@@ -56,6 +56,33 @@ def evaluate(cohort: Cohort, analytic: pd.DataFrame, predictions: pd.DataFrame |
     return res
 
 
+def complete_case_check(cohort: Cohort, analytic: pd.DataFrame, main: pd.DataFrame,
+                        predictions: pd.DataFrame | None = None, n_boot: int = 2000,
+                        cluster_by_site: bool = False) -> pd.DataFrame | None:
+    """Echo sign-off 5e (signed 2026-12-09): with completeness exceptions, re-score the primary endpoints on the
+    patients complete for every excepted element. Each must keep the same pass / fail AND its estimate must lie in
+    the main result's 95% CI; otherwise the exceptions do not hold. None when the cohort has no exceptions."""
+    from .config import exception_elements
+    exc = [x for x in exception_elements(cohort) if x in analytic]
+    if not exc:
+        return None
+    cc = analytic.dropna(subset=exc)
+    res = evaluate(cohort, cc, predictions, n_boot=n_boot, cluster_by_site=cluster_by_site)
+    rows = []
+    for _, m in main[main.tier == "primary"].iterrows():
+        r = res[(res.tier == "primary") & (res.endpoint == m.endpoint)].iloc[0]
+        same = (r.success is None and m.success is None) or bool(r.success) == bool(m.success)
+        inside = (r.estimate is not None and m.ci_low is not None and m.ci_high is not None
+                  and float(m.ci_low) - 1e-9 <= float(r.estimate) <= float(m.ci_high) + 1e-9)
+        rows.append(dict(endpoint=m.endpoint, main_estimate=m.estimate, main_ci_low=m.ci_low, main_ci_high=m.ci_high,
+                         main_success=m.success, complete_case_n=r.n, complete_case_estimate=r.estimate,
+                         complete_case_success=r.success, same_pass_fail=same, within_main_ci=inside,
+                         holds=bool(same and inside)))
+    out = pd.DataFrame(rows)
+    out.attrs["excepted"] = exc
+    return out
+
+
 PROPORTION_METRICS = {"sensitivity", "specificity", "accuracy", "binary_accuracy", "ppv", "npv",
                       "alert_sensitivity", "alert_specificity", "alert_ppv"}
 

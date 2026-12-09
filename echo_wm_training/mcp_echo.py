@@ -222,7 +222,7 @@ def reference_table(studies: pd.DataFrame) -> pd.DataFrame:
     """Report-derived wall-motion reference for every echo study (cardioai_work.echo_wm_reference): read by the
     Phase 2 echo cohort (config/cohorts/echo.yaml, modality echo_wm) and audited with annotation/label_audit.py."""
     labs = pd.DataFrame([parse_report(t) for t in studies.report_text], index=studies.index)
-    keep = ["wm_described", "wm_uncertain"] + label_columns()
+    keep = ["wm_described", "wm_uncertain", "wm_contradictory"] + label_columns()
     out = pd.concat([studies[["person_id", "study_uid", "study_datetime"]], labs[keep]], axis=1)
     out["ref_wall_motion"] = out.wma_any.map({1.0: "abnormal", 0.0: "normal"})
     return out
@@ -254,8 +254,10 @@ def parse_lvef(value) -> Optional[float]:
     return round(v, 1) if 5.0 <= v <= 90.0 else None
 
 
-def lvef_rows_sql(modality_cfg: dict, start: Optional[str] = None, end: Optional[str] = None) -> str:
-    """Every LVEF-type result, optionally restricted to inclusive echo dates (YYYY-MM-DD)."""
+def lvef_rows_sql(modality_cfg: dict, start: Optional[str] = None, end: Optional[str] = None,
+                  pattern_key: str = "lvef_regex", exclude_key: str = "exclude_regex") -> str:
+    """Every LVEF-type result (or, with pattern_key="volume_regex", every LV volume result), optionally restricted
+    to inclusive echo dates (YYYY-MM-DD)."""
     from datetime import date
 
     if (start is None) != (end is None):
@@ -287,7 +289,7 @@ def lvef_rows_sql(modality_cfg: dict, start: Optional[str] = None, end: Optional
     JOIN {_t(c, 'echo_test_table')} t ON t.{e['test_key']} = x.{rc['test_key']}
     {djoin}
     {pjoin}
-    WHERE {label} RLIKE {_rx(r['lvef_regex'])} AND NOT ({label} RLIKE {_rx(r['exclude_regex'])}){date_filter}
+    WHERE {label} RLIKE {_rx(r[pattern_key])} AND NOT ({label} RLIKE {_rx(r[exclude_key])}){date_filter}
     """
 
 
@@ -322,6 +324,73 @@ def lvef_table(rows: pd.DataFrame, results_cfg: dict) -> pd.DataFrame:
                     "lvef_method": best.lvef_method.iloc[0], "n_values": int(len(g)),
                     "n_methods": int(g.lvef_method.nunique())})
     return pd.DataFrame(out, columns=cols)
+
+
+def _method(results_cfg: dict):
+    pri = [(m["method"], re.compile(m["regex"], re.I)) for m in results_cfg["method_priority"]]
+
+    def method(label: str) -> Tuple[int, str]:
+        for i, (name, rx) in enumerate(pri):
+            if rx.search(label or ""):
+                return i, name
+        return len(pri), "other"
+    return method
+
+
+def volume_table(rows: pd.DataFrame, results_cfg: dict) -> pd.DataFrame:
+    """One LV EDV / ESV pair per patient and echo date (signed 2026-12-09, echo sign-off 5c):
+      * the method order is results.volume_method_priority (biplane > 3-D > single-plane); visual or estimated
+        values are never used;
+      * EDV and ESV come from the SAME method: the best method that has both (never biplane EDV + 3-D ESV);
+      * several values of that method -> their median;
+      * the pair is left out when ESV >= EDV or a value lies outside results.volume_range (10-500 mL).
+    rows: person_id, clinic_number, lvef_date (the echo date), result_label, result_value. The volumes must belong
+    to the same verified examination as the reference LVEF: join on patient and echo date (and exam, once matched).
+    Columns: person_id, clinic_number, lvef_date, lv_edv, lv_esv, volume_method, n_methods, left_out."""
+    cols = ["person_id", "clinic_number", "lvef_date", "lv_edv", "lv_esv", "volume_method", "n_methods", "left_out"]
+    if rows.empty:
+        return pd.DataFrame(columns=cols)
+    lo, hi = results_cfg.get("volume_range", [10, 500])
+    edv_rx, esv_rx = re.compile(results_cfg["edv_regex"], re.I), re.compile(results_cfg["esv_regex"], re.I)
+    method = _method({"method_priority": results_cfg["volume_method_priority"]})
+    d = rows.copy()
+    d["kind"] = d.result_label.map(lambda x: "esv" if esv_rx.search(x or "") else ("edv" if edv_rx.search(x or "") else None))
+    d["value"] = pd.to_numeric(d.result_value.astype(str).str.extract(r"(\d+(?:\.\d+)?)")[0], errors="coerce")
+    m = d.result_label.map(method)
+    d["rank"], d["method"] = m.map(lambda x: x[0]), m.map(lambda x: x[1])
+    d = d[d.kind.notna() & d.value.notna() & (d.method != "other")]
+    d["clinic_number"] = d.clinic_number.astype(str)
+    out = []
+    for (cn, day), g in d.groupby(["clinic_number", "lvef_date"]):
+        pid = g.person_id.dropna().iloc[0] if g.person_id.notna().any() else None
+        row = {"person_id": pid, "clinic_number": cn, "lvef_date": day, "lv_edv": None, "lv_esv": None,
+               "volume_method": None, "n_methods": int(g.method.nunique()), "left_out": ""}
+        both = [r for r, x in g.groupby("rank") if set(x.kind) == {"edv", "esv"}]
+        if not both:
+            row["left_out"] = "no method with both EDV and ESV"
+        else:
+            b = g[g["rank"] == min(both)]
+            edv, esv = float(b[b.kind == "edv"].value.median()), float(b[b.kind == "esv"].value.median())
+            if not (lo <= edv <= hi and lo <= esv <= hi):
+                row["left_out"] = f"outside {lo}-{hi} mL"
+            elif esv >= edv:
+                row["left_out"] = "ESV >= EDV"
+            else:
+                row.update(lv_edv=round(edv, 1), lv_esv=round(esv, 1), volume_method=b.method.iloc[0])
+        out.append(row)
+    return pd.DataFrame(out, columns=cols)
+
+
+def build_volume_table(engine, modality_cfg: dict, log=print, *, start: Optional[str] = None,
+                       end: Optional[str] = None) -> pd.DataFrame:
+    """Save as {work}.echo_lv_volumes; the echo cohort's LV volume elements can then read it like echo_lvef."""
+    rows = engine.query(engine.render(lvef_rows_sql(modality_cfg, start=start, end=end, pattern_key="volume_regex",
+                                                    exclude_key="volume_exclude_regex"), {}))
+    t = volume_table(rows, _cfg(modality_cfg)["results"])
+    kept = t[t.left_out == ""]
+    log(f"echo LV volumes: {len(kept)} of {len(t)} patient-days kept; methods {kept.volume_method.value_counts().to_dict()}; "
+        f"left out {t.left_out[t.left_out != ''].value_counts().to_dict()}")
+    return t
 
 
 def build_lvef_table(engine, modality_cfg: dict, log=print, *, start: Optional[str] = None,
