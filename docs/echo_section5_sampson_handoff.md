@@ -123,6 +123,51 @@ don't filter away the evidence just to produce one-to-one matches.
 Do not conduct the 50-pair review until technical confirmation and the
 approved source-level matching pipeline are ready.
 
+## In-memory input rename adapter — no clinical matching
+
+The source evidence schema comparison completed in Mayo MCP. All expected
+Parquet fields were present. The required renaming is now implemented as a
+**column adapter only** in
+`echo_wm_training/section5_source_adapter.py` (fork validation branch).
+
+After merging and passing tests, use inside approved MCP only:
+
+```python
+import pandas as pd
+from echo_wm_training.section5_source_adapter import (
+    adapt_source_records_for_signed_exam_match,
+)
+
+source_tests = pd.read_parquet(review_dir / "02_source_test_records.parquet")
+epic_input, eims_input = adapt_source_records_for_signed_exam_match(source_tests)
+print("Column mapping prepared: Epic", epic_input.columns.tolist())
+print("Column mapping prepared: EIMS", eims_input.columns.tolist())
+```
+
+The adapter copies source column names to the signed input contract,
+preserves original `test_description` text, and withholds patient-days
+with any third-source test record from **both** candidate feeds. It does
+not calculate match status, LVEF agreement or accepted clinical truth;
+the original restricted Parquet package remains unchanged.
+
+**Do not call signed `exam_match.match_exams` with these tables as if they
+satisfy all validation conditions**: neither exported table includes
+source-specific `lvef`, so the signed implementation would otherwise
+skip its 1-EF-point agreement gate where both systems carry LVEF.
+First obtain and join individually sourced, exam-level LVEF values
+(with verified FPK, source ID, patient and date) inside MCP. Also confirm
+all actual TTE descriptions are recognized by the signed
+`exam_match.exam_kind` predicate; don't rewrite or guess exam type.
+No signed-report metadata exists here for the separate `index_study`
+contract. Await Adam's confirmed timestamp semantics, then run the
+approved matching logic with `timestamp_rule_confirmed=True` only after
+the confirmation is formally recorded. The subsequent 50-pair clinical
+review remains independent and required.
+
+```bash
+python -m pytest -q tests/test_section5_source_adapter.py
+```
+
 ## Sampson request 3: below-target elements and source limitations
 
 Generate a **restricted internal draft** from the actual saved provisional
