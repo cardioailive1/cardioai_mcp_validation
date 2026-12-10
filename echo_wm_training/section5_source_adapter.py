@@ -78,7 +78,11 @@ def adapt_source_records_for_signed_exam_match(
             other.assign(_conflict=True), on=_KEYS, how="left",
             validate="many_to_one",
         )
-        src = src.loc[~conflict["_conflict"].fillna(False).to_numpy()].copy()
+        # Left-only rows have NA; matched conflicting days have True.
+        # Avoid bitwise ~ on object/nullable arrays: it yields -1/-2
+        # integers instead of a positional boolean mask.
+        keep = conflict["_conflict"].isna().to_numpy(dtype=bool)
+        src = src.loc[keep].copy()
 
     def mapped(source_id: str, time_field: str, expected: list[str]):
         frame = src.loc[src["test_row_source_id"].eq(source_id)].copy()
