@@ -81,6 +81,15 @@ def main():
         print(f"\n=== {c.title} (plan {res.plan.iloc[0]}): primary endpoints {verdict}")
         print(prim[["endpoint", "estimate", "ci_low", "ci_high", "success_threshold", "success"]].round(3).to_string(index=False))
         print(f"-> {path}")
+        from cardioai_mcp.evaluate import complete_case_check
+        cc = complete_case_check(c, analytic, res, preds, n_boot=a.boot, cluster_by_site=a.cluster_by_site)
+        if cc is not None:  # signed completeness exceptions (echo 5e): they hold only if this passes
+            p2 = export(c, "complete_case_check", cc, study.get("export_dir", "exports"))
+            ok = bool(cc.holds.all())
+            print(f"complete-case check for exceptions {cc.attrs['excepted']}: {'HOLDS' if ok else 'FAILS - exceptions do not hold'}")
+            print(cc[["endpoint", "main_estimate", "complete_case_estimate", "same_pass_fail", "within_main_ci"]]
+                  .round(3).to_string(index=False))
+            print(f"-> {p2}")
 
 
 if __name__ == "__main__":
