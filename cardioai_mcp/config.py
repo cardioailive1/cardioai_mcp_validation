@@ -111,6 +111,7 @@ def validate_cohort(c: Cohort) -> None:
         avg = 100 * sum(e.expected_completeness for e in deck) / len(deck)
         if abs(avg - exp["avg_completeness"]) > 0.05 + 1e-9:  # deck reports to 0.1; 85.95 -> 86.0 must pass on every float platform
             raise ValueError(f"{c.key}: avg completeness {avg:.2f} != deck {exp['avg_completeness']}")
+    validate_exceptions(c)
     for e in c.elements:
         for key in ("pattern", "title_regex"):
             pat = e.src.get(key)
@@ -119,3 +120,25 @@ def validate_cohort(c: Cohort) -> None:
                     f"{c.key}.{e.name}: regex must not contain backslashes (Spark and DuckDB "
                     "escape them differently) — use [0-9], [ ] etc."
                 )
+
+
+def validate_exceptions(c: Cohort) -> None:
+    """completeness_exceptions (echo sign-off 5e, signed 2026-12-09): a required element may sit below its target
+    only by a named exception signed for that element. Never for a reference (role: reference) or an element in
+    exception_never; thresholds are not changed by an exception."""
+    by_name = {e.name: e for e in c.deck_elements}
+    never = set(c.raw.get("exception_never") or [])
+    for x in c.raw.get("completeness_exceptions") or []:
+        name = x.get("element")
+        e = by_name.get(name)
+        if e is None or not e.required:
+            raise ValueError(f"{c.key}: completeness exception for {name!r}, which is not a required deck element")
+        if e.role == "reference" or name in never:
+            raise ValueError(f"{c.key}: {name} can never be a completeness exception (reference or agent input)")
+        missing = [k for k in ("signed_by", "date", "reason", "source_limitation") if not x.get(k)]
+        if missing:
+            raise ValueError(f"{c.key}: completeness exception {name} lacks {missing}")
+
+
+def exception_elements(c: Cohort) -> list[str]:
+    return [x["element"] for x in c.raw.get("completeness_exceptions") or []]
