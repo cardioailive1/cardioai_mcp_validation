@@ -297,6 +297,63 @@ confirmed cause and supporting evidence for each requested exception.
 No silent changes to the saved cohorts, clinical references, config targets,
 or acceptance rules.
 
+## December 10 — report source funnel after the EIMS overlay reconciliation
+
+The conservative EIMS volume funnel reconciled all cohort patient-days
+and all new fills. Its disclosure-gated categories were suppressed, so
+their values are not released and column existence must not be confused
+with positive withheld-case counts. No volume exceptions are signed.
+
+The next engineering screen is **report presence and source topology**,
+not joining report text into the cohort. The separate read-only module
+`echo_wm_training/phase2_report_gap_funnel.py` performs one native
+BigQuery query returning **only aggregate source-route counts**, then
+reconciles all 1,500 saved patient-days and suppresses *all* category
+counts when any positive cell is below the configured small-cell limit.
+
+The diagnostic partitions index-days, in priority order, into:
+
+- Current extracted report already present.
+- Missing current report; single EIMS TTE source test and no competing
+  conventional TTE, with an EIMS note.
+- Missing report; EIMS note with another same-day conventional TTE.
+- Missing report; EIMS note with multiple same-day EIMS source tests.
+- Missing report; another source has a possible TTE note.
+- Missing report; only a date-based OMOP candidate note.
+- Missing report; no candidate text in these screened sources.
+
+**These are only evidence categories.** A sole source EIMS test is not
+a verified *physical* exam match, and a date-matched OMOP note is
+not an admissible exam-linked report. None of these categories may be
+used to rebuild the cohort, populate reference labels, or bypass the
+signed 5a matching/50-pair gates.
+
+Run in protected MCP after merging the fork branch and passing tests:
+
+```bash
+python -m pytest -q tests/test_phase2_report_gap_funnel.py
+```
+
+```python
+from echo_wm_training.phase2_report_gap_funnel import (
+    run_report_gap_funnel,
+)
+
+report_funnel = run_report_gap_funnel(eng, study)
+print(report_funnel.safe_counts.to_string(index=False))
+# report_funnel.private_counts stays inside MCP; NEVER paste private
+# unsuppressed counts or any patient-level evidence into GitHub/chat.
+```
+
+If a status is `SUPPRESSED_CUMULATIVE_REVIEW_REQUIRED`, that is
+expected disclosure protection, not an extraction failure. Even an
+unsuppressed output requires review alongside *previously reported*
+Mayo Echo aggregates before release. The next decision is whether
+there is a *source-accessible, reliably index-exam-linked* report
+requiring an extraction fix. That question remains conditional on
+Adam's source-timestamp confirmation, Sampson's signed matching
+rules and Dr. Tamanna's exam review.
+
 ## Decision gates
 
 1. Adam verifies whether Epic's performed time is EIMS time truncated to
