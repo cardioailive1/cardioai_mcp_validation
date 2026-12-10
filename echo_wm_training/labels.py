@@ -48,7 +48,9 @@ _SEV = [(re.compile(r"\bhypo-?kine(?:sis|tic|sia)\b|\bhypocontractil\w*"), 2),
         (re.compile(r"\bnormal(?:ly)? contract\w*|\bcontract\w* normally\b|\bnormokine\w*"), 1)]
 _WALLS = [("AS", r"antero-?sept(?:al|um)"), ("IS", r"infero-?sept(?:al|um)"), ("AL", r"antero-?lateral"),
           ("IL", r"infero-?lateral|postero-?lateral|posterior|infero-?posterior"), ("SEPT", r"sept(?:al|um)"),
-          ("LAT", r"lateral"), ("A", r"anterior"), ("I", r"inferior"), ("APEX", r"apex|apical cap|apical(?=\s+aneurysm\b)"),
+          ("LAT", r"lateral"), ("A", r"anterior"), ("I", r"inferior"), # An isolated apical motion abnormality is attributed to the apex,
+          # not to all apical segments. Excludes apical views and clot mentions.
+          ("APEX", r"apex|apical cap|apical(?=\s+(?:(?:hypo|a|dys)-?kine(?:sis|tic|sia)|aneurysm(?:al)?)\b)"),
           ("LAD", r"(?:lad|left anterior descending)(?: artery)? (?:territory|distribution)"),
           ("RCA", r"(?:rca|right coronary)(?: artery)? (?:territory|distribution)"),
           ("LCX", r"(?:lcx|cx|circumflex|left circumflex)(?: artery)? (?:territory|distribution)")]
