@@ -51,15 +51,26 @@ def test_rejects_duplicate_category():
         summarize_report_gap_funnel(rows, expected_n=40)
 
 
-def test_generated_sql_returns_only_aggregate_columns():
-    cfg = {
-        "echo_test_columns": {
-            "note": "ECHO_NOTE", "test_key": "ECHO_TEST_FPK",
-        }
-    }
-    # _cohort_tte_cte's actual configuration requirements are extensive.
-    # Check the SQL without a live source by supplying a synthetic fixture
-    # through monkeypatch in the test below.
+def test_generated_sql_has_source_review_guardrails(monkeypatch):
+    import echo_wm_training.phase2_report_gap_funnel as mod
+    monkeypatch.setattr(mod, "_cfg", lambda _: {
+        "echo_test_columns": {"test_key": "ECHO_TEST_FPK"},
+    })
+    monkeypatch.setattr(mod, "_cohort_tte_cte", lambda *a, **k:
+                        "cohort AS (SELECT 1), source_tests AS (SELECT 1)")
+    monkeypatch.setattr(mod, "_t", lambda *_: "safe.FACT_ECHO_TEST")
+    sql = report_gap_funnel_sql(
+        {}, start="2021-01-01", end="2021-12-31",
+    )
+    assert "COUNT(DISTINCT s.echo_test_fpk)" in sql
+    assert "ROW_SOURCE_ID" in sql
+    assert "missing_eims_with_other_tte_note_candidate" in sql
+    assert "missing_omop_date_only_note_candidate" in sql
+    assert sql.strip().endswith("GROUP BY source_route")
+    with pytest.raises(ValueError, match="Invalid Echo study date window"):
+        report_gap_funnel_sql(
+            {}, start="2021-12-31", end="2021-01-01",
+        )
 
 
 def test_query_runner_reads_only_and_suppresses_small_cells(monkeypatch):
