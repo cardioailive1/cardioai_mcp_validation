@@ -170,48 +170,62 @@ python -m pytest -q tests/test_section5_source_adapter.py
 
 ## Sampson request 3: below-target elements and source limitations
 
-Generate a **restricted internal draft** from the actual saved provisional
-engineering cohort in Mayo MCP, not a guessed inventory:
+Generate a **restricted internal draft** from the two actual, separately
+saved cohorts in Mayo MCP using
+`echo_wm_training/section5_exception_inventory.py`. The helper verifies
+1,500 distinct identical patient-day keys, checks every required element,
+and compares its original and provisional completeness with the
+**unchanged element-specific target**. It does not compute clinical
+endpoint scores, certify source limitation or sign exceptions.
 
-```python
-import pandas as pd
-from cardioai_mcp.config import load_cohort
-from cardioai_mcp.qc import completeness
-
-candidate = eng.read_table("echo_analytic_phase2_eims_epic_provisional_v1")
-qc = completeness(load_cohort("echo"), candidate)
-gaps = qc.loc[
-    qc["required"].astype(bool)
-    & (qc["observed"] + 1e-9 < qc["expected"]),
-    ["element", "expected", "observed"],
-].copy()
-gaps["target_pct"] = (gaps["expected"] * 100).round(2)
-gaps["observed_pct"] = (gaps["observed"] * 100).round(2)
-gaps["source_limitation_reason"] = "TO_VERIFY_WITH_MAYO_SOURCE"
-gaps["cohort_builder_gap_excluded"] = "NOT_YET_ESTABLISHED"
-gaps["clinical_exception_signed"] = False
-gaps = gaps[
-    ["element", "target_pct", "observed_pct",
-     "source_limitation_reason", "cohort_builder_gap_excluded",
-     "clinical_exception_signed"]
-]
-# Inspect and fill evidence-based reasons *inside Mayo MCP*, not in chat.
+```bash
+python -m pytest -q tests/test_section5_exception_inventory.py
 ```
 
-Identify the cause of each gap from source evidence (e.g., data never
-collected upstream vs. an extraction join / parsing gap), and avoid
-asserting that a gap is source-limited until verified. Include even
-**non-exception-eligible** fields in the inventory: LVEF, wall motion,
-images (where represented), and any other prohibited items must **not**
-be proposed as exceptions. Keep thresholds unchanged.
+Within a fresh authenticated Mayo MCP IPython session with `eng` and
+`study` already initialized:
 
-Do not externally circulate these values without Mayo's appropriate
-cumulative disclosure review. Once the reason/eligibility fields are
-verified and cleared, request **individual written exceptions** from
-Sampson; do not put unsigned entries into
-`config/cohorts/echo.yaml`. With approved signed exceptions, the
-source `scripts/evaluate_cohorts.py` complete-case check must still hold
-before clinical acceptance. **This is NOT permission to score now.**
+```python
+from echo_wm_training.section5_exception_inventory import (
+    run_section5_exception_inventory, inventory_status_only,
+)
+
+draft = run_section5_exception_inventory(eng, study)
+
+# Outside-MCP-safe SHAPE only: no patient numbers or percentages.
+print(inventory_status_only(draft).to_string(index=False))
+
+# Inspect the actual target and completeness values ONLY inside MCP.
+print(draft[[
+    "element", "target_pct", "original_pct", "provisional_pct",
+    "shortfall_pp", "draft_gate", "gap_origin", "required_evidence",
+]].to_string(index=False))
+```
+
+All output percentages and inferred marginal counts remain subject to Mayo
+disclosure policy and **cumulative** review before being shared in email
+or ChatGPT. Do not print patient-level data from either cohort. If Sampson
+needs the source reasons/evidence with the values, prepare a restricted
+copy of the draft in the approved MCP shared folder, with an explicit
+reviewer approval/access check.
+
+Every `gap_origin` begins as `UNVERIFIED_SOURCE_VS_EXTRACTION`, and
+`required_evidence` is a recommended investigation, not a factual reason.
+Establish causes individually using actual source queries and source-system
+steward confirmation. Some previously investigated gaps (e.g., LA diameter,
+volumes, indication, image quality) may be genuine source limitations, but
+prior provisional results alone do **not** prove that extraction
+joins/identifiers and parser behavior are exhausted.
+
+Only a required, non-prohibited element with a **verified** source-system
+gap and the signed complete-case sensitivity condition could be considered
+for an exception. `lvef_expert` and `wall_motion` are hard exclusions;
+the images remain a hard gate; `image_quality` is not auto-qualified and
+needs explicit clinical review. Do not relax targets or put unsigned
+entries into `config/cohorts/echo.yaml`. Sampson must sign each exception
+separately, and the approved complete-case check in
+`scripts/evaluate_cohorts.py` is still a prerequisite for any future
+acceptance. **No model scoring is authorized at this stage.**
 
 ## Decision gates
 
