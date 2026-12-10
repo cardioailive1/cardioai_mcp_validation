@@ -227,6 +227,76 @@ separately, and the approved complete-case check in
 `scripts/evaluate_cohorts.py` is still a prerequisite for any future
 acceptance. **No model scoring is authorized at this stage.**
 
+
+## December 10 — evidence routing after eight required-element gaps identified
+
+The read-only inventory has been executed successfully in Mayo MCP. It
+identified **eight required elements below their configured targets**:
+`height`, `weight`, `wall_motion`, `lv_end_diastolic_volume`,
+`lv_end_systolic_volume`, `la_diameter`, `clinical_indication`,
+and `image_quality`. The private output with exact completeness values
+remains inside MCP; **do not paste these percentages into the repo or
+relabel unknown causes as source limitations**.
+
+Existing prior evidence helps direct the next read-only investigations:
+
+| Fields | Existing sources / runner | Unresolved determination |
+|---|---|---|
+| `height`, `weight` | `flowsheet_nearby_vitals.run_nearby_direct_vital_feasibility`; prior subset of Epic flowsheets found no numeric fills among baseline-missing cases | Original tested source coverage is limited in time/scope; does not prove no alternative Mayo sources or extraction issue |
+| `lv_end_diastolic_volume`, `lv_end_systolic_volume` | `eims_volume_eligibility.run_eims_volume_eligibility(report_style="compact")`; `cohort_source_followup.run_echo_source_followup` | Source candidate vs. method-pair, units, same-test FPK, cross-source exam identity and signed 5c eligibility |
+| `la_diameter` | `cohort_source_followup.run_echo_source_followup` returns numeric result-name availability and LA units | Source sparsity vs. name/unit mapping; LA volume/index cannot silently replace diameter |
+| `wall_motion`, `image_quality`, `clinical_indication` | `eims_note_gap_audit.run_eims_note_gap_audit(report_style="compact")` and `cohort_source_followup.run_echo_source_followup` note overlap | Raw EIMS cue availability vs. extracted report linkage, signed parser semantics and report-template differences. Cues are NOT verified clinical labels |
+
+Within the protected MCP IPython session, with `eng` and `study`
+initialized:
+
+```python
+from echo_wm_training.eims_note_gap_audit import run_eims_note_gap_audit
+from echo_wm_training.cohort_source_followup import run_echo_source_followup
+from echo_wm_training.eims_volume_eligibility import run_eims_volume_eligibility
+from echo_wm_training.flowsheet_nearby_vitals import (
+    run_nearby_direct_vital_feasibility,
+)
+
+note_gaps = run_eims_note_gap_audit(eng, study, report_style="compact")
+numeric_coverage, la_units, note_overlap = run_echo_source_followup(eng, study)
+volume_topology, volume_coverage = run_eims_volume_eligibility(
+    eng, study, report_style="compact",
+)
+vital_coverage = run_nearby_direct_vital_feasibility(eng, study)
+
+# Review all results within Mayo MCP; display no record-level values.
+# Some outputs are disclosure-suppressed, but aggregation does not itself
+# grant permission to share them outside the restricted workspace.
+```
+
+Record a **per-element evidence note** inside the approved MCP shared
+review area, only after source review. Use one of these preliminary
+determinations, without interpreting them as signed exception decisions:
+
+- `SOURCE_LIMITATION_VERIFIED` — specific verified source coverage limitation,
+  with query/reference, provenance and negative extraction checks.
+- `EXTRACTION_OR_MAPPING_GAP` — a source field or report is present but a
+  join, parser, unit or policy condition prevents extraction.
+- `EXAM_IDENTITY_OR_SIGNED_METHOD_PENDING` — source measurements may exist
+  but cannot be accepted before Adam's examination-identity confirmation
+  and the signed 5a/5c method-pair checks.
+- `INSUFFICIENT_EVIDENCE` — neither source limitation nor builder gap
+  has yet been established.
+
+For `wall_motion`, **do not request a 5e exception**, even if report-
+derived cohort completeness is low. The independently audited `ref_wma`
+and territory references are separate unresolved clinical requirements.
+Likewise, images cannot be excepted. Image quality is metadata, not a
+substitute for usable image availability; any exception request still
+requires explicit eligibility and all signed 5e conditions.
+
+Only after these investigations and appropriate MCP disclosure clearance
+should Sampson receive the exact observed value, configured target,
+confirmed cause and supporting evidence for each requested exception.
+No silent changes to the saved cohorts, clinical references, config targets,
+or acceptance rules.
+
 ## Decision gates
 
 1. Adam verifies whether Epic's performed time is EIMS time truncated to
