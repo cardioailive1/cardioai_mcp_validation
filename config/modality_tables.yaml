@@ -169,7 +169,7 @@ echo:
                     name: ECHO_TEST_RESULT_NAME, description: ECHO_TEST_RESULT_DESCRIPTION}
       lvef_regex: '(?i)(\blvef\b|\blv ef\b|left ventric\w* ejection fraction|\bejection fraction\b|\bef\b)'
       exclude_regex: '(?i)(\brv\b|right ventric|\bla\b|left atri|fractional (shortening|area)|strain|\bgls\b|stress|peak|post|exercise)'
-      method_priority:                         # PROPOSED (clinical lead confirms): one LVEF per study, first match wins
+      method_priority:                         # Existing named-method LVEF extraction; signed LV-volume rule below
         # Exact Mayo result names take precedence over descriptive prose. MOD
         # alone does not identify biplane: 2C/4C MOD are single-plane views.
         - {method: biplane, regex: '(?i)(LV_EF_BP_2D_by_MOD|biplane|bi-plane|simpson|method of discs|\bbp\b)'}
@@ -189,6 +189,18 @@ echo:
         - {variant: unspecified_ef, regex: '(?i)MC CV ECHO EJECTION FRACTION'}
       # Review threshold only, NOT a validated clinical quality gate.
       lvef_disagreement_threshold_pp: 10.0
+      # LV volumes from EIMS (signed 2026-12-09, echo sign-off 5c; mcp_echo.volume_table): biplane > 3-D >
+      # single-plane, EDV and ESV from the same method of the same verified exam; visual / estimated never used;
+      # a pair outside 10-500 mL or with ESV >= EDV is left out.
+      volume_regex: '(?i)(\bedv\b|\besv\b|\blvedv\b|\blvesv\b|end[- ]?diastolic volume|end[- ]?systolic volume)'
+      volume_exclude_regex: '(?i)(\brv\b|right ventric|\bla\b|left atri|\bra\b|index|indexed|/m2|/ ?bsa|stress|peak|post|exercise)'
+      edv_regex: '(?i)(\bedv\b|\blvedv\b|end[- ]?diastolic volume)'
+      esv_regex: '(?i)(\besv\b|\blvesv\b|end[- ]?systolic volume)'
+      volume_range: [10, 500]
+      volume_method_priority:
+        - {method: biplane, regex: '(?i)(biplane|bi-plane|simpson|method of discs|\bmod\b|\bbp\b)'}
+        - {method: 3d, regex: '(?i)(\b3[- ]?d\b|three[- ]dimensional)'}
+        - {method: single_plane, regex: '(?i)(a4c|a2c|4[- ]?ch|2[- ]?ch|single[- ]plane|monoplane)'}
   wm_requirements:        # wall-motion model input spec (echo_wm_training runtime 1.0.0)
     views: [A4C, A2C, A3C]   # at least one; all three for all 17 AHA segments
     mode: greyscale B-mode

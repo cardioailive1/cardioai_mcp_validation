@@ -29,7 +29,7 @@ The model is trained **only on Mayo data** inside the MCP workspace, like the EC
 | Code | `cardioai_mcp_validation` (main) in the workspace; `pip install -r requirements.txt -r requirements-echo-wm.txt` (CUDA torch) |
 | Echo link | MCP (2026-10-21): no shared key; a `FACT_ECHO_TEST` row links to its DICOM study by `PATIENT_CLINIC_NUMBER` and date (`echo.mcp.link.mode: clinic_date`). MCP (2026-10-28): echo DICOM is in `FACT_RADIOLOGY_DICOM_INVENTORY` (`MODALITY = 'US'`, echo named in `STUDY_DESCRIPTION`) and is requested like CMR; `ECHO_PERFORMED_TEST_DK` → `DIM_ECHO_TEST` names the ordered test. Both sides are kept to transthoracic echo (`echo.mcp.filters`, proposed) before the date link; patient-days still holding two TTE reports or studies are dropped and counted (`find_echo_studies`). Confirm the `DIM_ECHO_TEST` key and description names, then check the filters against the real description counts. Adam Resnick (2026-11-04): the choice of descriptions is ours; use the Term Finder in the My First Query notebook (`/data/intro/Introduction_Notebooks/Accelerate`) to list the echo descriptions and settle `echo.mcp.filters`. `DIM_ECHO_TEST` is a lookup of test types only (no patient or exam), which is how the code uses it |
 | Patient IDs | OMOP `person.person_source_value` = `PATIENT_CLINIC_NUMBER` (MCP 2026-10-28): `echo.mcp.person_map` is filled in |
-| Expert LVEF | MCP (2026-10-28): `FACT_ECHO_RESULTS.ECHO_RESULT_VALUE`, type in `DIM_ECHO_TEST_RESULT_TYPE` (`ECHO_TEST_RESULT_NAME` / `_DESCRIPTION`). The OMOP ETL loads no echo tables, so this is the LVEF source: `echo.mcp.results` (confirm the key names; the method order biplane > 3-D > single-plane > visual is proposed for the clinical lead; Adam: the preference is ours to set) |
+| Expert LVEF | MCP (2026-10-28): `FACT_ECHO_RESULTS.ECHO_RESULT_VALUE`, type in `DIM_ECHO_TEST_RESULT_TYPE` (`ECHO_TEST_RESULT_NAME` / `_DESCRIPTION`). The OMOP ETL loads no echo tables, so this is the LVEF source: `echo.mcp.results` (confirm the key names; method order biplane > 3-D > single-plane > visual, the same order the clinical lead signed for the LV volumes on 2026-12-09) |
 | Clinical lead | Signs the sign-off sheet "Echo Wall-Motion Agent: Clinical Lead Sign-off": the echo rule sheet (LABEL_AUDIT.md §1.3), the A3C apical slots (proposed: not scored) and the AHA territory map (`runtime/segments.py`), the red-flag cut-offs (`config.yaml` → `red_flags`) and the Phase 2 goals (`config/cohorts/echo.yaml`). The code already holds the proposals; amendments are applied before training |
 
 Queries run in BigQuery through `make_engine("bigquery", study)` (RUNBOOK_MRI.md, "Querying the data").
@@ -661,6 +661,21 @@ ceiling in the limited mapped source, not a validated reference.
 - To confirm in the workspace: the `DIM_ECHO_TEST`, `FACT_ECHO_RESULTS` and `DIM_ECHO_TEST_RESULT_TYPE` key names; whether `FACT_ECHO_TEST` still carries `PATIENT_DK` (MCP is retiring it in some tables) or `PATIENT_CLINIC_NUMBER`.
 - Clinical lead: sign the sign-off sheet (rule sheet incl. rules 4 and 8, A3C apical slots, territory map, red flags, goals). Proposals are in the code, marked proposed.
 - Territory output is "consistent with" an AHA territory, not a coronary diagnosis: coronary anatomy varies (dominance, wrap-around LAD).
+
+
+## Signed 2026-12-09: examination identity, repeat studies, LV volumes, exceptions (sign-off section 5)
+
+Signed by the clinical lead, Sampson Kontomah, after Galax Womack's questions of 7 December 2026. The provisional Epic + EIMS cohort stays separate from the original, and nothing is locked or scored until Mayo (Adam) confirms the timestamp relationship and the 50-pair match review passes.
+
+| Item | Rule | Code |
+|---|---|---|
+| 5a Same exam | Same patient, same date, TTE with TTE, Epic performed time = EIMS time cut to the minute (Mayo to confirm), one-to-one; LVEF agrees where both carry it; competing days never auto-matched; 50-pair clinical review, at least 95% confirmed (lower bound at least 90%) | `echo_wm_training/exam_match.py: match_exams` (nothing is `matched` until `timestamp_rule_confirmed=True`) |
+| 5b Repeats | One exam = one finally signed report (an addendum replaces it). Index: complete + adequate, the repeat after a poor-quality study, else a limited study (flagged, subgroup). TEE and stress excluded. Contrast TTEs kept, own subgroup | `exam_match.index_study`; `contrast_study` in `config/cohorts/echo.yaml` |
+| 5c LV volumes | Biplane > 3-D > single-plane; EDV and ESV from the same method of the same exam; no visual or estimated values; left out when outside 10-500 mL or ESV >= EDV | `mcp_echo.volume_table` / `build_volume_table` |
+| 5d Wall motion | Uncertain findings masked; contradictory reports masked and adjudicated; the review is the blind audit | `labels.parse_report` (`wm_contradictory`); `annotation/LABEL_AUDIT.md` |
+| 5e Exceptions | Targets unchanged; a named exception per element, signed; never LVEF or wall motion; gap from the source; complete-case check holds | `completeness_exceptions` in `config/cohorts/echo.yaml`; `evaluate.complete_case_check`, run by `scripts/evaluate_cohorts.py` |
+
+Counts for the matching and index rules (safe to share): `exam_match.summary(pairs, index)`.
 
 ### Source-wide conventional-TTE LVEDV availability (read-only)
 
