@@ -74,3 +74,21 @@ def test_missing_source_provenance_rejected():
     src.loc[0, "test_row_source_id"] = None
     with pytest.raises(ValueError, match="Missing source test identity"):
         adapt_source_records_for_signed_exam_match(src)
+
+
+def test_competing_day_boolean_filter_with_nonconsecutive_index():
+    # Merge returns a fresh RangeIndex, while the source may retain an
+    # arbitrary index. Filtering must use a positional boolean mask.
+    src = _rows().sample(frac=1, random_state=7)
+    src.index = [200 + i * 10 for i in range(len(src))]
+    epic, eims = adapt_source_records_for_signed_exam_match(src)
+    assert set(epic.patient_id) == {42, 43}
+    assert set(eims.patient_id) == {42, 43}
+    assert 44 not in set(epic.patient_id) | set(eims.patient_id)
+
+
+def test_without_competing_source_keeps_both_feeds():
+    src = _rows().loc[lambda df: df["person_id"] != 44]
+    epic, eims = adapt_source_records_for_signed_exam_match(src)
+    assert set(epic.patient_id) == {42, 43}
+    assert set(eims.patient_id) == {42, 43}
