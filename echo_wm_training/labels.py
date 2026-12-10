@@ -26,7 +26,11 @@ Rules (the rule sheet in annotation/LABEL_AUDIT.md must say the same):
     the finding is current ("persists", "unchanged", "new"); a resolved finding ("has resolved", "no longer
     seen") is normal now, and counts as a wall-motion statement;
   * "apical" naming a view, clot or mass ("apical thrombus", "apical 4-chamber view") is not a segment level;
-  * no wall-motion statement at all: every segment unknown (masked).
+  * no wall-motion statement at all: every segment unknown (masked);
+  * a contradictory report (signed 2026-12-09, echo sign-off 5d) is masked whole and goes to the cardiologist in
+    the audit: an unqualified "normal wall motion" / "no regional wall motion abnormalities" (no "other",
+    "otherwise", "remaining", "except", ...) together with an abnormal segment or global hypokinesis, or one
+    segment stated both normal and abnormal. wm_contradictory = True.
 """
 from __future__ import annotations
 
@@ -71,6 +75,9 @@ _EXPLICIT_SEGMENT_GROUP = re.compile(r"\bsegments?\b")
 _NORMAL_WM = re.compile(r"\bno (?:other |further )?(?:definite |significant )?(?:regional |segmental )?wall[- ]motion abnormalit|"
                         r"\bnormal (?:regional |segmental |left ventricular )?wall[- ]motion|\bwall[- ]motion (?:is|was|appears) normal|"
                         r"\bno (?:other )?(?:regional|segmental) (?:wall[- ]motion )?(?:abnormalit|dysfunction)")
+# a normal-wall-motion statement that leaves room for named abnormal walls is not a contradiction
+_QUALIFIED = re.compile(r"\b(?:other|otherwise|further|remaining|rest of|except|apart from|aside from|besides|elsewhere|"
+                        r"remainder|all other)\b")
 _LVEF = re.compile(r"\b(?:lvef|(?:lv )?ejection fraction|\bef\b)[^0-9%]{0,30}?(\d{1,2}(?:\.\d)?)\s*(?:(?:-|–|to)\s*(\d{1,2}(?:\.\d)?)\s*)?%")
 _WMSI = re.compile(r"wall[- ]motion score index[^0-9]{0,20}(\d(?:\.\d{1,2})?)")
 
@@ -176,7 +183,8 @@ def _read_clause(clause: str) -> Tuple[Dict[int, int], Set[int]]:
 def parse_report(text: Optional[str], unmentioned_normal: bool = True) -> Dict[str, object]:
     nan = float("nan")
     out: Dict[str, object] = {c: nan for c in SEG_COLUMNS}
-    out.update({"wm_described": False, "global_hypokinesis": nan, "wm_uncertain": False, "report_lvef": nan, "wmsi_stated": nan})
+    out.update({"wm_described": False, "global_hypokinesis": nan, "wm_uncertain": False, "wm_contradictory": False,
+                "report_lvef": nan, "wmsi_stated": nan})
     if not isinstance(text, str) or not text.strip():
         out.update({k: nan for k in ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "wmsi")})
         return out
@@ -185,6 +193,8 @@ def parse_report(text: Optional[str], unmentioned_normal: bool = True) -> Dict[s
     hedged: Set[int] = set()
     kept: List[str] = []
     resolved = False
+    seen: Dict[int, Set[int]] = {}
+    bare_normal = False
     for clause in _CLAUSE.split(t):
         if _PRIOR.search(clause) and not _CURRENT.search(clause) and not _RESOLVED.search(clause):
             continue                                    # "previous echo (2019) showed inferior akinesis"
@@ -193,11 +203,22 @@ def parse_report(text: Optional[str], unmentioned_normal: bool = True) -> Dict[s
         resolved |= bool(sc) and all(v == 1 for v in sc.values()) and bool(_RESOLVED.search(clause))
         for s, v in sc.items():
             scores[s] = max(scores.get(s, 0), v)
+            if not _RESOLVED.search(clause):
+                seen.setdefault(s, set()).add(v)
         hedged |= hd
+        if _NORMAL_WM.search(clause) and not _QUALIFIED.search(clause):
+            bare_normal = True
     k = " . ".join(kept)
     glob = bool(_GLOBAL.search(k)) and not re.search(r"\bno (?:global|diffuse)\b", k)
     normal_stmt = bool(_NORMAL_WM.search(k)) or resolved
     described = bool(scores or glob or normal_stmt or hedged)
+    contradictory = ((bare_normal and (glob or any(v > 1 for v in scores.values())))
+                     or any(1 in v and max(v) > 1 for v in seen.values()))
+    if contradictory:                                   # signed 5d: masked whole, adjudicated in the audit
+        out.update({"wm_described": True, "wm_contradictory": True})
+        out.update({k: nan for k in ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "wmsi")})
+        _lvef_into(out, t)
+        return out
     final: Dict[int, Optional[int]] = {}
     for s in range(1, N_SEG + 1):
         if s in scores:
@@ -220,6 +241,12 @@ def parse_report(text: Optional[str], unmentioned_normal: bool = True) -> Dict[s
     out["wm_uncertain"] = bool(hedged)
     out["global_hypokinesis"] = (1.0 if glob else 0.0) if described else nan
     out.update(territory_labels(final) if described else {k: nan for k in ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "wmsi")})
+    _lvef_into(out, t)
+    return out
+
+
+def _lvef_into(out: Dict[str, object], t: str) -> None:
+    """report_lvef and wmsi_stated (kept for a contradictory wall-motion report)."""
     m = None
     for m in _LVEF.finditer(t):
         before = t[:m.start()]
@@ -235,7 +262,6 @@ def parse_report(text: Optional[str], unmentioned_normal: bool = True) -> Dict[s
     w = _WMSI.search(t)
     if w:
         out["wmsi_stated"] = float(w.group(1))
-    return out
 
 
 def label_columns() -> List[str]:
