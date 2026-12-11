@@ -6,8 +6,9 @@ labels, BigQuery tables, or patient-level exports. Only statuses leave MCP
 after local cumulative-disclosure review.
 
 Clinical reference/exam-to-DICOM/final report gates remain unverified.
-Additional training/holdout datasets MUST be explicitly declared; checking
-the known Phase 2 cohorts does not establish complete split isolation.
+Cross-project overlaps are informational only when explicitly classified.
+Unknown-purpose datasets remain blocking. No output certifies complete split
+isolation beyond explicitly screened populations.
 """
 from __future__ import annotations
 
@@ -25,6 +26,10 @@ _POOL = "echo_wm_report_pool_20261211_v1"
 _KNOWN_RESERVED = ("echo_analytic", "echo_analytic_phase2_eims_epic_provisional_v1")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 _ENDPOINTS = ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "global_hypokinesis")
+_ROLE_ECHO_PROTECTED = "ECHO_PROTECTED"
+_ROLE_CROSS_PROJECT = "CROSS_PROJECT_INFORMATIONAL"
+_ROLE_UNKNOWN = "UNKNOWN_PURPOSE"
+_ALLOWED_ROLES = {_ROLE_ECHO_PROTECTED, _ROLE_CROSS_PROJECT, _ROLE_UNKNOWN}
 
 
 @dataclass(repr=False)
@@ -111,6 +116,30 @@ def _validate_extra(extra_reserved_tables) -> tuple[str, ...]:
     return names
 
 
+def _validate_table_roles(additional_table_roles, reserved) -> dict[str, str]:
+    """Explicit metadata classification; NEVER infer policy from table name.
+
+    Known Echo cohorts cannot be reclassified. Legacy extra_reserved_tables
+    stay strict ECHO_PROTECTED, and roles may not overlap those declarations.
+    """
+    if additional_table_roles is None:
+        return {}
+    if not isinstance(additional_table_roles, dict):
+        raise ValueError("Additional table roles must be a mapping")
+    roles = {}
+    for name, role in additional_table_roles.items():
+        if not isinstance(name, str) or not _NAME.fullmatch(name):
+            raise ValueError("Unsafe additional table name")
+        if name == _POOL or name in _KNOWN_RESERVED:
+            raise ValueError("Protected/source tables cannot be reclassified")
+        if name in reserved:
+            raise ValueError("Table declared both reserved and classified")
+        if not isinstance(role, str) or role not in _ALLOWED_ROLES:
+            raise ValueError("Unrecognized additional table role")
+        roles[name] = role
+    return roles
+
+
 def integrity_sql() -> str:
     """Never exports patient identifiers or counts."""
     return f"""
@@ -195,12 +224,14 @@ def lvef_missing_quota_screen(
 def run_echo_audit_preflight(
     eng, study: dict, *,
     extra_reserved_tables: tuple[str, ...] | None = None,
+    additional_table_roles: dict[str, str] | None = None,
 ) -> EchoAuditPreflight:
     """No writes and no reviewer/case assignment. Keep outputs inside Mayo."""
     if study.get("study_id") != "CA-AGENTS-VAL-PHASE2":
         raise ValueError("Unexpected study")
     verify_protocol()
     extras = _validate_extra(extra_reserved_tables)
+    roles = _validate_table_roles(additional_table_roles, extras)
 
     if not eng.table_exists(eng.work_name(_POOL)):
         raise ValueError("Saved exploratory report pool not found")
@@ -209,30 +240,61 @@ def run_echo_audit_preflight(
                               for c in flags.columns])
 
     sep = []
-    for name in (*_KNOWN_RESERVED, *extras):
+    all_roles = {
+        **{name: _ROLE_ECHO_PROTECTED for name in _KNOWN_RESERVED},
+        **{name: _ROLE_ECHO_PROTECTED for name in extras},
+        **roles,
+    }
+    for name, role in all_roles.items():
         if not eng.table_exists(eng.work_name(name)):
-            raise ValueError(f"Declared holdout table does not exist: {name}")
+            raise ValueError(f"Declared work table does not exist: {name}")
         result = _query_one(eng, overlap_sql(name))
+        scope = (
+            "KNOWN_PHASE2" if name in _KNOWN_RESERVED else
+            "EXPLICIT_ADDITIONAL" if name in extras else
+            "EXPLICIT_CROSS_PROJECT" if role == _ROLE_CROSS_PROJECT else
+            "EXPLICIT_UNKNOWN" if role == _ROLE_UNKNOWN else
+            "EXPLICIT_ECHO_PROTECTED"
+        )
         sep.append({
             "work_table": name,
             "no_patient_overlap": bool(result.iloc[0].no_patient_overlap),
-            "scope": "KNOWN_PHASE2" if name in _KNOWN_RESERVED else "EXPLICIT_ADDITIONAL",
+            "scope": scope,
+            "role": role,
+            "enforcement": (
+                "BLOCK_IF_OVERLAP" if role == _ROLE_ECHO_PROTECTED else
+                "INFORMATIONAL_ONLY" if role == _ROLE_CROSS_PROJECT else
+                "BLOCK_UNTIL_CLASSIFIED"
+            ),
         })
     separation = pd.DataFrame(sep)
-    # No implicit claim that *all* training/holdout tables were discovered.
+    # The known tables + explicitly classified tables do not exhaust all
+    # possible external training/holdout inventories.
     separation.attrs["additional_holdout_inventory"] = (
-        "EXPLICIT_TABLES_ONLY_NOT_EXHAUSTIVE" if extras else "NOT_DECLARED_NOT_VERIFIED"
+        "EXPLICIT_TABLES_ONLY_NOT_EXHAUSTIVE"
+        if extras or roles else "NOT_DECLARED_NOT_VERIFIED"
     )
+    separation.attrs["all_training_holdouts_verified"] = False
 
-    # Fail closed on integrity or overlap BEFORE retrieving private reports.
-    if not integrity.passed.all() or not separation.no_patient_overlap.all():
+    # Fail closed on known/explicit Echo protected overlap and any unknown
+    # classification, but do not block merely for documented cross-project
+    # overlap. Do not fetch report text on blocked paths.
+    protected = separation.role.eq(_ROLE_ECHO_PROTECTED)
+    unknown = separation.role.eq(_ROLE_UNKNOWN)
+    if not integrity.passed.all() or not separation.loc[protected, "no_patient_overlap"].all():
+        blocking_state = "BLOCKED_INTEGRITY_OR_HOLDOUT_OVERLAP"
+    elif unknown.any():
+        blocking_state = "BLOCKED_UNCLASSIFIED_DATASET"
+    else:
+        blocking_state = None
+    if blocking_state is not None:
         return EchoAuditPreflight(
             integrity, separation,
             pd.DataFrame(columns=("endpoint", "random_300_target_feasible",
                                   "parser_positive_topup_feasible",
                                   "hard_case_topup_feasible", "lvef_missing_25_feasible")),
             review_schema_contract(),
-            state="BLOCKED_INTEGRITY_OR_HOLDOUT_OVERLAP",
+            state=blocking_state,
         )
 
     saved = eng.read_table(_POOL)  # Mayo-only; report text is never printed/exported
@@ -244,8 +306,10 @@ def run_echo_audit_preflight(
     )
     if not quota[list(quota_columns)].all().all():
         status = "BLOCKED_SAMPLING_QUOTA"
-    elif not extras:
+    elif not extras and not roles:
         status = "PREPARATION_ONLY_ADDITIONAL_HOLDOUTS_UNVERIFIED"
+    elif separation.role.eq(_ROLE_CROSS_PROJECT).any():
+        status = "PREPARATION_ONLY_CROSS_PROJECT_OVERLAPS_DOCUMENTED"
     else:
         status = "PREPARATION_ONLY_NOT_AUTHORIZED"
     return EchoAuditPreflight(
