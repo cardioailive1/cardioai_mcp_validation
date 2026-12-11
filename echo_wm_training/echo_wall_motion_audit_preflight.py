@@ -28,8 +28,15 @@ _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 _ENDPOINTS = ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "global_hypokinesis")
 _ROLE_ECHO_PROTECTED = "ECHO_PROTECTED"
 _ROLE_CROSS_PROJECT = "CROSS_PROJECT_INFORMATIONAL"
+_ROLE_ECHO_DERIVED = "ECHO_DERIVED_INFORMATIONAL"
 _ROLE_UNKNOWN = "UNKNOWN_PURPOSE"
-_ALLOWED_ROLES = {_ROLE_ECHO_PROTECTED, _ROLE_CROSS_PROJECT, _ROLE_UNKNOWN}
+# Scope-derived classification to a source table verified in this repo's
+# Echo LVEF builder and config. Do not permit general Echo holdout demotion.
+_KNOWN_ECHO_DERIVED = frozenset({"echo_lvef"})
+_ALLOWED_ROLES = {
+    _ROLE_ECHO_PROTECTED, _ROLE_CROSS_PROJECT, _ROLE_ECHO_DERIVED,
+    _ROLE_UNKNOWN,
+}
 
 
 @dataclass(repr=False)
@@ -136,6 +143,8 @@ def _validate_table_roles(additional_table_roles, reserved) -> dict[str, str]:
             raise ValueError("Table declared both reserved and classified")
         if not isinstance(role, str) or role not in _ALLOWED_ROLES:
             raise ValueError("Unrecognized additional table role")
+        if role == _ROLE_ECHO_DERIVED and name not in _KNOWN_ECHO_DERIVED:
+            raise ValueError("Echo-derived classification is not verified for this table")
         roles[name] = role
     return roles
 
@@ -253,6 +262,7 @@ def run_echo_audit_preflight(
             "KNOWN_PHASE2" if name in _KNOWN_RESERVED else
             "EXPLICIT_ADDITIONAL" if name in extras else
             "EXPLICIT_CROSS_PROJECT" if role == _ROLE_CROSS_PROJECT else
+            "EXPLICIT_ECHO_DERIVED" if role == _ROLE_ECHO_DERIVED else
             "EXPLICIT_UNKNOWN" if role == _ROLE_UNKNOWN else
             "EXPLICIT_ECHO_PROTECTED"
         )
@@ -263,7 +273,9 @@ def run_echo_audit_preflight(
             "role": role,
             "enforcement": (
                 "BLOCK_IF_OVERLAP" if role == _ROLE_ECHO_PROTECTED else
-                "INFORMATIONAL_ONLY" if role == _ROLE_CROSS_PROJECT else
+                "INFORMATIONAL_ONLY" if role in (
+                    _ROLE_CROSS_PROJECT, _ROLE_ECHO_DERIVED,
+                ) else
                 "BLOCK_UNTIL_CLASSIFIED"
             ),
         })
@@ -308,8 +320,8 @@ def run_echo_audit_preflight(
         status = "BLOCKED_SAMPLING_QUOTA"
     elif not extras and not roles:
         status = "PREPARATION_ONLY_ADDITIONAL_HOLDOUTS_UNVERIFIED"
-    elif separation.role.eq(_ROLE_CROSS_PROJECT).any():
-        status = "PREPARATION_ONLY_CROSS_PROJECT_OVERLAPS_DOCUMENTED"
+    elif separation.role.isin((_ROLE_CROSS_PROJECT, _ROLE_ECHO_DERIVED)).any():
+        status = "PREPARATION_ONLY_INFORMATIONAL_OVERLAPS_DOCUMENTED"
     else:
         status = "PREPARATION_ONLY_NOT_AUTHORIZED"
     return EchoAuditPreflight(
