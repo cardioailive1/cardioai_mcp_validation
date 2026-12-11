@@ -99,7 +99,7 @@ source_rows AS (
       r'tee|transesophageal|stress|strain|outside|review|fetal'
     )
     AND NOT EXISTS (
-      SELECT 1 FROM {{work}}.echo_analytic v
+      SELECT 1 FROM {{{{work}}}}.echo_analytic v
       WHERE CAST(v.person_id AS STRING) = CAST(p.{pm['person_id_column']} AS STRING)
     )
 ),
