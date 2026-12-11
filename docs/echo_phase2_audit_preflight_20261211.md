@@ -101,6 +101,12 @@ own split and evaluation protections.
 - `CROSS_PROJECT_INFORMATIONAL`: overlap is documented but does
   **not** block preparation; cross-project data-use boundaries and owner
   approval are still unverified.
+- `ECHO_DERIVED_INFORMATIONAL`: non-blocking overlap with an Echo
+  measurement table known from the repository's source builder. For safety
+  this role is **only permitted for `echo_lvef`**, whose columns match
+  `echo_wm_training.mcp_echo.lvef_table` and which is consumed by
+  `config/cohorts/echo.yaml`. The saved table itself lacks build
+  provenance and this role does NOT certify clinical reference validity.
 - `UNKNOWN_PURPOSE`: blocks further report loading until purpose is
   documented; never inferred from a table name.
 
@@ -125,7 +131,7 @@ team has identified*:
         "mri_analytic_locked": "CROSS_PROJECT_INFORMATIONAL",
         "mri_reference": "CROSS_PROJECT_INFORMATIONAL",
         "nidhi_cohort_ids": "CROSS_PROJECT_INFORMATIONAL",
-        "echo_lvef": "UNKNOWN_PURPOSE",
+        "echo_lvef": "ECHO_DERIVED_INFORMATIONAL",
     }
 
     classified = run_echo_audit_preflight(
@@ -138,14 +144,22 @@ team has identified*:
     print(classified.separation_flags.attrs["additional_holdout_inventory"])
     print(classified.separation_flags.attrs["all_training_holdouts_verified"])
 
-This example **intentionally** reports `BLOCKED_UNCLASSIFIED_DATASET` until
-the actual purpose/provenance of `echo_lvef` is confirmed. It does not
-challenge the current stored pool, alter the cohorts, create reviewer
-worklists or run model scoring. To inspect quota screening separately,
-leave `echo_lvef` out of `additional_table_roles`; the returned status
-then remains preparation-only and the inventory is explicitly *not*
-exhaustive. Do not silently classify `echo_lvef` as informational
-merely because its name suggests a derived measurement table.
+The repository investigation established the intended lineage of
+`echo_lvef`: `echo_wm_training.mcp_echo.build_lvef_table` builds LVEF
+measurements from `FACT_ECHO_RESULTS` and `config/cohorts/echo.yaml`
+uses this work table to supply expert LVEF candidates. Its observed schema
+matches the builder's output. This is sufficient to classify the work-table
+**purpose** as Echo-derived and informational for audit-pool overlap, but
+not sufficient to certify that the current table was populated by a specific
+code revision. It remains inappropriate to automatically apply the derived
+role to arbitrary tables.
+
+With the declared model tables and Echo-derived `echo_lvef`, the expected
+state—if the prior source integrity and quotas remain good—is
+`PREPARATION_ONLY_INFORMATIONAL_OVERLAPS_DOCUMENTED`. This is **not**
+clinical authorization and does not prove training/holdout inventories are
+complete. The workflow still does not change the saved cohort, assign
+reviewers, create clinical worklists or score models.
 
 A clean role-classified preflight **does not certify** full training/
 holdout isolation, source-exam identity, final-signature status, DICOM
