@@ -238,7 +238,17 @@ def run_echo_audit_preflight(
     saved = eng.read_table(_POOL)  # Mayo-only; report text is never printed/exported
     quota = screen_report_audit_quotas(saved, expected_n=5000)
     quota["lvef_missing_25_feasible"] = lvef_missing_quota_screen(saved)
+    quota_columns = (
+        "random_300_target_feasible", "parser_positive_topup_feasible",
+        "hard_case_topup_feasible", "lvef_missing_25_feasible",
+    )
+    if not quota[list(quota_columns)].all().all():
+        status = "BLOCKED_SAMPLING_QUOTA"
+    elif not extras:
+        status = "PREPARATION_ONLY_ADDITIONAL_HOLDOUTS_UNVERIFIED"
+    else:
+        status = "PREPARATION_ONLY_NOT_AUTHORIZED"
     return EchoAuditPreflight(
         integrity, separation, quota, review_schema_contract(),
-        state="PREPARATION_ONLY_NOT_AUTHORIZED",
+        state=status,
     )
