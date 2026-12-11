@@ -192,7 +192,7 @@ def test_cross_project_overlap_informational_only(monkeypatch):
             "nidhi_cohort_ids": "CROSS_PROJECT_INFORMATIONAL",
         },
     )
-    assert result.state == "PREPARATION_ONLY_CROSS_PROJECT_OVERLAPS_DOCUMENTED"
+    assert result.state == "PREPARATION_ONLY_INFORMATIONAL_OVERLAPS_DOCUMENTED"
     assert eng.reads == 1 and eng.writes == 0
     assert result.separation_flags.attrs["all_training_holdouts_verified"] is False
     info = result.separation_flags.loc[
@@ -276,3 +276,36 @@ def test_legacy_extra_reserved_stays_protected(monkeypatch):
     assert row.enforcement == "BLOCK_IF_OVERLAP"
     assert result.state == "BLOCKED_INTEGRITY_OR_HOLDOUT_OVERLAP"
     assert eng.reads == 0
+
+
+def test_echo_lvef_derived_information_only(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_args, **_kw: _quota())
+    monkeypatch.setattr(m, "lvef_missing_quota_screen", lambda *_args, **_kw: True)
+    eng = _Engine(("echo_lvef", "hcman_locked_splits"))
+    eng.overlap.update({"echo_lvef": False, "hcman_locked_splits": False})
+    preflight = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+        additional_table_roles={
+            "echo_lvef": "ECHO_DERIVED_INFORMATIONAL",
+            "hcman_locked_splits": "CROSS_PROJECT_INFORMATIONAL",
+        },
+    )
+    assert preflight.state == "PREPARATION_ONLY_INFORMATIONAL_OVERLAPS_DOCUMENTED"
+    assert eng.reads == 1 and eng.writes == 0
+    item = preflight.separation_flags.set_index("work_table").loc["echo_lvef"]
+    assert not item.no_patient_overlap
+    assert item.role == "ECHO_DERIVED_INFORMATIONAL"
+    assert item.scope == "EXPLICIT_ECHO_DERIVED"
+    assert item.enforcement == "INFORMATIONAL_ONLY"
+    assert preflight.separation_flags.attrs["all_training_holdouts_verified"] is False
+
+
+def test_derived_role_cannot_demote_unverified_echo_table():
+    with pytest.raises(ValueError, match="not verified"):
+        m._validate_table_roles(
+            {"some_other_echo_holdout": "ECHO_DERIVED_INFORMATIONAL"}, (),
+        )
+    with pytest.raises(ValueError, match="cannot be reclassified"):
+        m._validate_table_roles(
+            {"echo_analytic": "ECHO_DERIVED_INFORMATIONAL"}, (),
+        )
