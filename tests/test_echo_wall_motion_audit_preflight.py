@@ -129,7 +129,7 @@ def test_preflight_read_only_and_no_implicit_training_claim(monkeypatch):
     assert result.separation_flags.no_patient_overlap.all()
     assert result.separation_flags.attrs["additional_holdout_inventory"] == "NOT_DECLARED_NOT_VERIFIED"
     assert result.quota_flags.lvef_missing_25_feasible.eq(False).all()
-    assert result.state == "PREPARATION_ONLY_NOT_AUTHORIZED"
+    assert result.state == "BLOCKED_SAMPLING_QUOTA"
     assert eng.reads == 1
     assert eng.writes == 0
     assert len(eng.queries) == 3
