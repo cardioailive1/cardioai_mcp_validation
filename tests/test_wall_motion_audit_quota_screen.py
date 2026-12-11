@@ -47,6 +47,9 @@ def test_fail_closed_on_invalid_input():
     with pytest.raises(ValueError, match="duplicate"):
         screen_report_audit_quotas(frame, expected_n=30)
     frame = _sample(30)
+    # Pandas may infer string[pyarrow]; allow the deliberately invalid scalar
+    # to reach our validation function rather than failing on assignment.
+    frame["echo_report"] = frame["echo_report"].astype(object)
     frame.loc[0, "echo_report"] = 100
     with pytest.raises(ValueError, match="Non-text"):
         screen_report_audit_quotas(frame, expected_n=30)
