@@ -175,3 +175,104 @@ def test_lvef_missing_quota_strict_boundary(monkeypatch):
     frame.loc[24, "person_id"] = frame.loc[23, "person_id"]
     with pytest.raises(ValueError, match="Nonunique"):
         m.lvef_missing_quota_screen(frame, model_config=cfg)
+
+
+
+def test_cross_project_overlap_informational_only(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_args, **_kw: _quota())
+    monkeypatch.setattr(m, "lvef_missing_quota_screen", lambda *_args, **_kw: True)
+    eng = _Engine(("hcman_locked_splits", "mri_analytic_locked", "nidhi_cohort_ids"))
+    for name in ("hcman_locked_splits", "mri_analytic_locked", "nidhi_cohort_ids"):
+        eng.overlap[name] = False
+    result = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+        additional_table_roles={
+            "hcman_locked_splits": "CROSS_PROJECT_INFORMATIONAL",
+            "mri_analytic_locked": "CROSS_PROJECT_INFORMATIONAL",
+            "nidhi_cohort_ids": "CROSS_PROJECT_INFORMATIONAL",
+        },
+    )
+    assert result.state == "PREPARATION_ONLY_CROSS_PROJECT_OVERLAPS_DOCUMENTED"
+    assert eng.reads == 1 and eng.writes == 0
+    assert result.separation_flags.attrs["all_training_holdouts_verified"] is False
+    info = result.separation_flags.loc[
+        result.separation_flags.role.eq("CROSS_PROJECT_INFORMATIONAL")
+    ]
+    assert len(info) == 3
+    assert (~info.no_patient_overlap).all()
+    assert info.enforcement.eq("INFORMATIONAL_ONLY").all()
+    assert result.separation_flags.loc[
+        result.separation_flags.role.eq("ECHO_PROTECTED"), "no_patient_overlap"
+    ].all()
+
+
+def test_unknown_purpose_blocks_even_when_cross_project_overlaps(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_a, **_kw:
+                        (_ for _ in ()).throw(AssertionError("Do not load reports")))
+    eng = _Engine(("hcman_cohort", "echo_lvef"))
+    eng.overlap.update({"hcman_cohort": False, "echo_lvef": False})
+    result = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+        additional_table_roles={
+            "hcman_cohort": "CROSS_PROJECT_INFORMATIONAL",
+            "echo_lvef": "UNKNOWN_PURPOSE",
+        },
+    )
+    assert result.state == "BLOCKED_UNCLASSIFIED_DATASET"
+    assert eng.reads == 0 and eng.writes == 0
+    assert result.separation_flags.loc[
+        result.separation_flags.work_table.eq("echo_lvef"), "enforcement"
+    ].iloc[0] == "BLOCK_UNTIL_CLASSIFIED"
+
+
+def test_explicit_echo_protected_overlap_still_blocks(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_args, **_kw:
+                        (_ for _ in ()).throw(AssertionError("Do not load reports")))
+    eng = _Engine(("another_echo_holdout", "mri_reference"))
+    eng.overlap.update({"another_echo_holdout": False, "mri_reference": False})
+    result = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+        additional_table_roles={
+            "another_echo_holdout": "ECHO_PROTECTED",
+            "mri_reference": "CROSS_PROJECT_INFORMATIONAL",
+        },
+    )
+    assert result.state == "BLOCKED_INTEGRITY_OR_HOLDOUT_OVERLAP"
+    assert eng.reads == 0 and eng.writes == 0
+
+
+def test_known_echo_cannot_be_demoted_and_roles_fail_closed():
+    with pytest.raises(ValueError, match="cannot be reclassified"):
+        m._validate_table_roles(
+            {"echo_analytic": "CROSS_PROJECT_INFORMATIONAL"}, ()
+        )
+    with pytest.raises(ValueError, match="both reserved"):
+        m._validate_table_roles(
+            {"holdout_a": "CROSS_PROJECT_INFORMATIONAL"}, ("holdout_a",)
+        )
+    with pytest.raises(ValueError, match="Unrecognized"):
+        m._validate_table_roles(
+            {"other_dataset": "informational"}, ()
+        )
+    with pytest.raises(ValueError, match="must be a mapping"):
+        m._validate_table_roles(("mri_reference",), ())
+    with pytest.raises(ValueError, match="Unsafe"):
+        m._validate_table_roles(
+            {"mri_reference; DROP TABLE x": "UNKNOWN_PURPOSE"}, ()
+        )
+
+
+def test_legacy_extra_reserved_stays_protected(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_a, **_kw:
+                        (_ for _ in ()).throw(AssertionError("Do not load reports")))
+    eng = _Engine(("training_holdout",))
+    eng.overlap["training_holdout"] = False
+    result = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+        extra_reserved_tables=("training_holdout",),
+    )
+    row = result.separation_flags.iloc[-1]
+    assert row.role == "ECHO_PROTECTED"
+    assert row.enforcement == "BLOCK_IF_OVERLAP"
+    assert result.state == "BLOCKED_INTEGRITY_OR_HOLDOUT_OVERLAP"
+    assert eng.reads == 0

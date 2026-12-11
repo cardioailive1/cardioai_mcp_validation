@@ -78,12 +78,80 @@ rather than pretending a clean comparison.
         ),
     )
 
-Replace the examples with actual names. Do NOT execute until those table
-names are verified; do not create placeholder tables. A clean result proves
-separation only from these explicitly listed tables, not an unknown
-inventory or external system. Any overlap blocks report loading and
-requires a **new, separately versioned** selection with the approved
-exclusion rule—never edit the saved 5k pool in place.
+Replace the examples with actual names. Do NOT execute until those
+table names are verified; do not create placeholder tables. This legacy
+`extra_reserved_tables` interface **always means protected Echo holdout**:
+any overlap blocks report loading and must be reconciled under an approved
+Echo exclusion rule before proceeding. Never edit the saved 5k pool in place.
+
+## Explicit cross-project classification (2026-12-11)
+
+Following the separate work-schema inventory, HCM, MRI and Nidhi
+populations were identified as other model projects. Patient overlap with
+these datasets is **recorded**, not automatically counted as an Echo
+training/evaluation leakage violation. This policy applies only to
+**preparation** of an independent Echo report-label audit; it does not
+authorize any training, tuning, shared representation learning or
+testing using the candidate pool. Cross-project owners still retain their
+own split and evaluation protections.
+
+`additional_table_roles` accepts exact work-table names and one of:
+
+- `ECHO_PROTECTED`: overlap is a hard block, regardless of source name.
+- `CROSS_PROJECT_INFORMATIONAL`: overlap is documented but does
+  **not** block preparation; cross-project data-use boundaries and owner
+  approval are still unverified.
+- `UNKNOWN_PURPOSE`: blocks further report loading until purpose is
+  documented; never inferred from a table name.
+
+Neither the original `echo_analytic` nor the provisional Phase 2 table
+can be demoted by this argument; both are permanently protected.
+The old `extra_reserved_tables` argument continues to mean
+`ECHO_PROTECTED`, and the same table cannot appear in both arguments.
+
+Explicit cross-project example, *only for the other-model datasets the
+team has identified*:
+
+    from echo_wm_training.echo_wall_motion_audit_preflight import (
+        run_echo_audit_preflight,
+    )
+
+    model_roles = {
+        "hcman_cohort": "CROSS_PROJECT_INFORMATIONAL",
+        "hcman_ecg_people": "CROSS_PROJECT_INFORMATIONAL",
+        "hcman_locked_splits": "CROSS_PROJECT_INFORMATIONAL",
+        "hcman_review_people": "CROSS_PROJECT_INFORMATIONAL",
+        "mri_analytic": "CROSS_PROJECT_INFORMATIONAL",
+        "mri_analytic_locked": "CROSS_PROJECT_INFORMATIONAL",
+        "mri_reference": "CROSS_PROJECT_INFORMATIONAL",
+        "nidhi_cohort_ids": "CROSS_PROJECT_INFORMATIONAL",
+        "echo_lvef": "UNKNOWN_PURPOSE",
+    }
+
+    classified = run_echo_audit_preflight(
+        eng, study, additional_table_roles=model_roles,
+    )
+    print(classified.state)
+    print(classified.separation_flags[
+        ["work_table", "no_patient_overlap", "role", "enforcement"]
+    ].to_string(index=False))
+    print(classified.separation_flags.attrs["additional_holdout_inventory"])
+    print(classified.separation_flags.attrs["all_training_holdouts_verified"])
+
+This example **intentionally** reports `BLOCKED_UNCLASSIFIED_DATASET` until
+the actual purpose/provenance of `echo_lvef` is confirmed. It does not
+challenge the current stored pool, alter the cohorts, create reviewer
+worklists or run model scoring. To inspect quota screening separately,
+leave `echo_lvef` out of `additional_table_roles`; the returned status
+then remains preparation-only and the inventory is explicitly *not*
+exhaustive. Do not silently classify `echo_lvef` as informational
+merely because its name suggests a derived measurement table.
+
+A clean role-classified preflight **does not certify** full training/
+holdout isolation, source-exam identity, final-signature status, DICOM
+matching, human audit authorization or independent clinical references.
+All outputs remain restricted to Mayo MCP pending cumulative disclosure
+review.
 
 ## Future artifact structure (schema names ONLY, no clinical rows)
 
