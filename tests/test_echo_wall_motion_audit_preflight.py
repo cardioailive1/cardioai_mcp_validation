@@ -1,0 +1,177 @@
+"""Synthetic-only tests for the Echo source-report audit preflight."""
+import pandas as pd
+import pytest
+
+from echo_wm_training import echo_wall_motion_audit_preflight as m
+
+
+def _saved(n=5000):
+    return pd.DataFrame({
+        "person_id": range(n),
+        "index_date": ["2022-07-01"] * n,
+        "echo_test_fpk": [f"test-{i}" for i in range(n)],
+        "row_source_id": ["12315"] * n,
+        "echo_report": ["Normal wall motion. LVEF 52%."] * n,
+    })
+
+
+class _Result:
+    def __init__(self, frame):
+        self.frame = frame
+
+    def to_dataframe(self):
+        return self.frame.copy(deep=True)
+
+
+class _Client:
+    def __init__(self, owner):
+        self.owner = owner
+
+    def query(self, sql, location=None):
+        self.owner.queries.append(sql)
+        if "AS correct_size" in sql:
+            return _Result(pd.DataFrame([{
+                "correct_size": self.owner.integrity_ok,
+                "distinct_people": True,
+                "distinct_source_fpks": True,
+                "required_fields_populated": True,
+                "expected_source_provenance": True,
+                "unverified_status_retained": True,
+            }]))
+        if "AS no_patient_overlap" in sql:
+            source = sql.split("JOIN private.")[1].split()[0]
+            return _Result(pd.DataFrame([{
+                "no_patient_overlap": self.owner.overlap.get(source, True)
+            }]))
+        raise AssertionError("Only read-only integrity and overlap checks allowed")
+
+
+class _Engine:
+    dialect = "bigquery"
+    location = "US"
+
+    def __init__(self, extra=()):
+        self.known = {
+            m._POOL, *m._KNOWN_RESERVED, *extra,
+        }
+        self.queries = []
+        self.overlap = {}
+        self.integrity_ok = True
+        self.reads = 0
+        self.writes = 0
+        self.client = _Client(self)
+
+    def work_name(self, name):
+        return f"private.{name}"
+
+    def table_exists(self, name):
+        return name.removeprefix("private.") in self.known
+
+    def render(self, sql, extra):
+        return sql.replace("{{work}}", "private")
+
+    def read_table(self, name):
+        assert name == m._POOL
+        self.reads += 1
+        return _saved()
+
+    def write_table(self, *_args, **_kwargs):
+        self.writes += 1
+        raise AssertionError("No writes allowed")
+
+    def write_table_new(self, *_args, **_kwargs):
+        self.writes += 1
+        raise AssertionError("No writes allowed")
+
+
+def _quota():
+    return pd.DataFrame([{
+        "endpoint": x,
+        "random_300_target_feasible": True,
+        "parser_positive_topup_feasible": True,
+        "hard_case_topup_feasible": True,
+    } for x in m._ENDPOINTS])
+
+
+def test_contract_matches_real_protocol_without_generating_worklists():
+    p = m.verify_protocol()
+    assert (p["random_reports"], p["positive_per_endpoint"],
+            p["hard_per_endpoint"], p["missing_lvef"]) == (300, 100, 25, 25)
+    schema = m.review_schema_contract()
+    assert schema["future_blinded_auditor_sheet"] == (
+        "audit_id", "text", *m._ENDPOINTS, "report_lvef", "note"
+    )
+    assert "person_id" in schema["future_private_source_key"]
+    assert "person_id" not in schema["future_blinded_auditor_sheet"]
+    assert "auto_wma_any" not in schema["future_blinded_auditor_sheet"]
+
+
+def test_sql_only_uses_saved_work_tables():
+    assert "echo_wm_report_pool_20261211_v1" in m.integrity_sql()
+    assert "AS distinct_people" in m.integrity_sql()
+    assert "{{work}}.echo_analytic" in m.overlap_sql("echo_analytic")
+    with pytest.raises(ValueError, match="Unsafe"):
+        m.overlap_sql("echo_analytic;DROP TABLE x")
+    with pytest.raises(ValueError, match="sequence"):
+        m._validate_extra("train_rows")
+    with pytest.raises(ValueError, match="Duplicate"):
+        m._validate_extra(("train_rows", "train_rows"))
+    with pytest.raises(ValueError, match="Unsafe|source pool"):
+        m._validate_extra(("echo_wm_report_pool_20261211_v1",))
+
+
+def test_preflight_read_only_and_no_implicit_training_claim(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda frame, expected_n: _quota())
+    monkeypatch.setattr(m, "lvef_missing_quota_screen", lambda frame: False)
+    eng = _Engine()
+    result = m.run_echo_audit_preflight(eng, {"study_id": "CA-AGENTS-VAL-PHASE2"})
+    assert result.integrity_flags.passed.all()
+    assert result.separation_flags.no_patient_overlap.all()
+    assert result.separation_flags.attrs["additional_holdout_inventory"] == "NOT_DECLARED_NOT_VERIFIED"
+    assert result.quota_flags.lvef_missing_25_feasible.eq(False).all()
+    assert result.state == "PREPARATION_ONLY_NOT_AUTHORIZED"
+    assert eng.reads == 1
+    assert eng.writes == 0
+    assert len(eng.queries) == 3
+    assert not any("echo_report" in sql and "SELECT echo_report" in sql for sql in eng.queries)
+
+
+def test_declared_extra_holdout_overlap_blocks_report_fetch(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_args, **_kwargs:
+                        (_ for _ in ()).throw(AssertionError("Do not parse reports")))
+    eng = _Engine(("training_holdout",))
+    eng.overlap["training_holdout"] = False
+    result = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+        extra_reserved_tables=("training_holdout",),
+    )
+    assert result.state == "BLOCKED_INTEGRITY_OR_HOLDOUT_OVERLAP"
+    assert not bool(result.separation_flags.iloc[-1].no_patient_overlap)
+    assert result.separation_flags.attrs["additional_holdout_inventory"] == "EXPLICIT_TABLES_ONLY_NOT_EXHAUSTIVE"
+    assert eng.reads == 0 and eng.writes == 0
+
+
+def test_fail_closed_if_missing_declared_table():
+    eng = _Engine()
+    with pytest.raises(ValueError, match="does not exist"):
+        m.run_echo_audit_preflight(
+            eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+            extra_reserved_tables=("must_exist",),
+        )
+    assert eng.reads == 0
+
+
+def test_lvef_missing_quota_strict_boundary(monkeypatch):
+    frame = _saved()
+    frame.loc[:24, "echo_report"] = "LVEF missing"
+    monkeypatch.setattr(m, "parse_report",
+                        lambda t, unmentioned_normal: {
+                            "report_lvef": float("nan") if t == "LVEF missing" else 52.0
+                        })
+    cfg = {"labels": {"unmentioned_normal": True}}
+    assert m.lvef_missing_quota_screen(frame, model_config=cfg)
+    frame.loc[24, "echo_report"] = "LVEF 52%"
+    assert not m.lvef_missing_quota_screen(frame, model_config=cfg)
+    frame.loc[24, "person_id"] = frame.loc[23, "person_id"]
+    with pytest.raises(ValueError, match="Nonunique"):
+        m.lvef_missing_quota_screen(frame, model_config=cfg)
