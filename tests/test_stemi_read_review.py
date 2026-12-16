@@ -110,3 +110,28 @@ def test_cli_merges_reads_from_another_file(tmp_path):
     S.main(["sheet", "--manifest", str(tmp_path / "man.parquet"), "--reads", str(tmp_path / "reads.parquet"),
             "--text-col", "diagnosis_statement", "--out", str(tmp_path / "rev"), "--n", "5", "--n-controls", "2"])
     assert len(pd.read_csv(tmp_path / "rev" / "key.csv")) == 7
+
+
+def test_negatives_mode_ecg6(tmp_path):
+    """Not-STEMI ECGs whose read describes ST elevation, + read-silent negative controls; scored by group."""
+    rows = []
+    for p in range(80):
+        says = p % 2 == 0
+        rows.append({"ecg_id": f"N{p}", "person_id": p, "stemi": 0, "split": "train",
+                     "read_text": SAYS[p % 3] if says else SILENT[p % 4], "waveform_uri": _ecg(tmp_path / f"n{p}.npz", p)})
+    m = pd.DataFrame(rows)
+    s = S.draw(m, {**S.DEFAULTS, "mode": "negatives", "n": 20, "n_controls": 5})
+    assert (s.group == "neg_read_describes").sum() == 20 and s[s.group == "neg_read_describes"].read_says.all()
+    assert (s.group == "control_neg_read_silent").sum() == 5 and not s[s.group != "neg_read_describes"].read_says.any()
+    out = tmp_path / "neg"
+    S.build(m, str(out), {**S.DEFAULTS, "mode": "negatives", "n": 6, "n_controls": 2})
+    from annotation.notebook_review import ReviewState, load_page
+    data = load_page(str(out / "stemi_read_review.html"))
+    assert all(r["values"][0][1] == "no" for r in data["rows"]) and data["protocol"] == "ECG 6 sample"
+    st = ReviewState(data, out / "review_decisions.json")
+    for i, _ in enumerate(st.rows):
+        st.i = i
+        st.decide("reject", "pericarditis")
+    st.sign("Sampson Kontomah", "2026-12-16", "approve")
+    t = S.score(str(out))["results"]
+    assert t.group.str.startswith("not-STEMI label, read describes").any() and (t.approved == 0).all()

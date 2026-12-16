@@ -39,7 +39,14 @@ from .review_page import file_id, read_decisions, write_page
 # a confirmed read that describes an acute ST-elevation / injury pattern (negation handled by report_context)
 ST_READ = re.compile(r"(?i)(st[- ]?(segment )?elevation|acute (myocardial )?infarct\w*|acute mi\b|\bstemi\b|"
                      r"injury current|\binjury\b)")
-DEFAULTS = {"n": 50, "n_controls": 10, "seed": 20261204, "split": "train"}
+DEFAULTS = {"n": 50, "n_controls": 10, "seed": 20261204, "split": "train", "mode": "positives"}
+# mode "negatives" (ECG 6 sample, 2026-12-16): ECGs labelled NOT STEMI whose confirmed read DOES describe ST
+# elevation / acute injury (main group), + negatives whose read does not (controls). Missing STEMI code -> masked;
+# a STEMI mimic (pericarditis, LV aneurysm, early repolarisation, LVH, ...) -> stays a negative.
+GROUPS = {"positives": (("read_silent", "read does NOT describe it: STEMI visible on the ECG"),
+                        ("control_read_describes", "control, read describes it: STEMI visible on the ECG")),
+          "negatives": (("neg_read_describes", "not-STEMI label, read describes ST elevation: STEMI visible on the ECG"),
+                        ("control_neg_read_silent", "control, not-STEMI label, read silent: STEMI visible on the ECG"))}
 
 
 def read_describes_st(texts) -> np.ndarray:
@@ -49,18 +56,22 @@ def read_describes_st(texts) -> np.ndarray:
 
 
 def draw(m: pd.DataFrame, cfg: dict = DEFAULTS) -> pd.DataFrame:
-    """The sample: read-silent STEMI-labelled ECGs + read-described controls, one ECG per patient, shuffled."""
+    """The sample, one ECG per patient, shuffled. positives: read-silent STEMI-labelled ECGs + read-described
+    controls. negatives: not-STEMI ECGs whose read describes ST elevation + read-silent controls."""
+    neg = cfg.get("mode", "positives") == "negatives"
     d = m.copy()
     d["stemi"] = pd.to_numeric(d["stemi"], errors="coerce").astype(float)
-    d = d[(d.stemi == 1) & d.waveform_uri.notna() & d.read_text.notna()]
+    d = d[(d.stemi == (0 if neg else 1)) & d.waveform_uri.notna() & d.read_text.notna()]
     if cfg.get("split") and "split" in d:
         d = d[d.split == cfg["split"]]
     d = d.assign(read_says=read_describes_st(d.read_text))
     seed = int(cfg["seed"])
-    silent = d[~d.read_says].sample(frac=1.0, random_state=seed).drop_duplicates("person_id").head(int(cfg["n"]))
-    ctrl = d[d.read_says & ~d.person_id.isin(silent.person_id)].sample(frac=1.0, random_state=seed + 1) \
+    main_pool, ctrl_pool = (d[d.read_says], d[~d.read_says]) if neg else (d[~d.read_says], d[d.read_says])
+    main = main_pool.sample(frac=1.0, random_state=seed).drop_duplicates("person_id").head(int(cfg["n"]))
+    ctrl = ctrl_pool[~ctrl_pool.person_id.isin(main.person_id)].sample(frac=1.0, random_state=seed + 1) \
         .drop_duplicates("person_id").head(int(cfg["n_controls"]))
-    s = pd.concat([silent.assign(group="read_silent"), ctrl.assign(group="control_read_describes")])
+    (g_main, _), (g_ctrl, _) = GROUPS[cfg.get("mode", "positives")]
+    s = pd.concat([main.assign(group=g_main), ctrl.assign(group=g_ctrl)])
     s = s.sample(frac=1.0, random_state=seed + 2).reset_index(drop=True)
     s["review_id"] = [f"S{i + 1:03d}" for i in range(len(s))]
     return s
@@ -119,6 +130,7 @@ def build(m: pd.DataFrame, out: str, cfg: dict = DEFAULTS, loader: Optional[Call
     from ecg_training.io import read_any
     loader = loader or read_any
     s = draw(m, cfg)
+    neg = cfg.get("mode", "positives") == "negatives"
     d = Path(out).expanduser()
     d.mkdir(parents=True, exist_ok=True)
     rows, keep = [], []
@@ -131,16 +143,18 @@ def build(m: pd.DataFrame, out: str, cfg: dict = DEFAULTS, loader: Optional[Call
             continue
         keep.append({"review_id": r.review_id, "plotted": True, "error": ""})
         rows.append({"review_id": r.review_id, "report": f"Confirmed read:\n{str(r.read_text).strip()}", "evidence": [],
-                     "values": [["STEMI label (diagnosis code + troponin)", "yes"]], "check": "", "image": img})
+                     "values": [["STEMI label (diagnosis code + troponin)", "no" if neg else "yes"]], "check": "",
+                     "image": img})
     plotted = pd.DataFrame(keep)
     key = s[["review_id", "ecg_id", "person_id", "group"]].merge(plotted, on="review_id")
     key.to_csv(d / "key.csv", index=False)
-    write_page(d / "stemi_read_review.html", "STEMI label check: is STEMI visible on this ECG?", "ECG 5 sample",
+    write_page(d / "stemi_read_review.html", "STEMI label check: is STEMI visible on this ECG?",
+               "ECG 6 sample" if neg else "ECG 5 sample",
                file_id(d / "key.csv"), rows,
                help_text="Approve when a STEMI (acute ST elevation / injury) is visible on this ECG, or the read "
                          "supports it in other words. Reject when it is not a STEMI on this tracing, and say why "
-                         "(e.g. post-reperfusion, LBBB, early repolarisation, normal ECG). Your answers are saved as "
-                         "you go.")
+                         "(e.g. post-reperfusion, pericarditis, LV aneurysm, early repolarisation, LVH, LBBB, normal "
+                         "ECG). Your answers are saved as you go.")
     meta = {**cfg, "ecgs": int(len(rows)), "groups": key[key.plotted].group.value_counts().to_dict(),
             "not_plotted": int((~key.plotted).sum())}
     (d / "review_meta.json").write_text(json.dumps(meta, indent=1))
@@ -165,8 +179,8 @@ def score(d: str, decisions: Optional[str] = None) -> Dict:
     key["note"] = key.review_id.map(lambda r: dec.get(r, {}).get("note", ""))
     missing = int((~key.decision.isin(["approve", "reject"])).sum())
     rows = []
-    for g, label in (("read_silent", "read does NOT describe it: STEMI visible on the ECG"),
-                     ("control_read_describes", "control, read describes it: STEMI visible on the ECG")):
+    groups = GROUPS["negatives"] if key.group.isin([g for g, _ in GROUPS["negatives"]]).any() else GROUPS["positives"]
+    for g, label in groups:
         k = key[key.group == g]
         a = int((k.decision == "approve").sum())
         lo, hi = _wilson(a, len(k))
@@ -193,6 +207,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     s.add_argument("--n-controls", type=int, default=DEFAULTS["n_controls"])
     s.add_argument("--split", default=DEFAULTS["split"])
     s.add_argument("--seed", type=int, default=DEFAULTS["seed"])
+    s.add_argument("--negatives", action="store_true",
+                   help="ECG 6: not-STEMI ECGs whose read describes ST elevation (+ read-silent controls)")
     sc = sub.add_parser("score")
     sc.add_argument("--dir", required=True)
     sc.add_argument("--decisions", default=None)
@@ -208,7 +224,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                 .merge(rd.drop_duplicates("ecg_id"), on="ecg_id", how="left")
         elif a.text_col != "read_text":
             m = m.rename(columns={a.text_col: "read_text"})
-        meta = build(m, a.out, {**DEFAULTS, "n": a.n, "n_controls": a.n_controls, "split": a.split, "seed": a.seed})
+        meta = build(m, a.out, {**DEFAULTS, "n": a.n, "n_controls": a.n_controls, "split": a.split, "seed": a.seed,
+                                "mode": "negatives" if a.negatives else "positives"})
         print(f"{meta['ecgs']} ECGs {meta['groups']} (not plotted: {meta['not_plotted']})")
         print(f'  review in the notebook: review("{Path(a.out).expanduser() / "stemi_read_review.html"}")')
     else:

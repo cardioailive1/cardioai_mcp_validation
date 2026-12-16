@@ -280,7 +280,8 @@ def test_training_learns_and_writes_a_lockable_bundle(tmp_path):
     m = pd.DataFrame(rows)
     cfg = load_config()
     cfg["arch"]["width"] = 0.25
-    cfg["train"].update(epochs=6, batch_size=32, num_workers=0, patience=6)
+    cfg["train"].update(epochs=6, batch_size=32, num_workers=0, patience=6, swa={"epochs": 2, "lr": 2e-4})
+    assert cfg["train"]["selection"] == {"metric": "spec_at_sens", "head": "stemi", "sensitivity": 0.94}
     card = train(m, cfg, str(tmp_path), loader=lambda u: (cache[u], 500.0, S.LEADS, "mV"), device="cpu", log=lambda s: None)
     test = pd.DataFrame(card["metrics"]["test_time"]).set_index("head")
     assert test.loc["af", "auroc"] > 0.9 and test.loc["stemi", "auroc"] > 0.9 and test.loc["acute_mi", "auroc"] > 0.85
@@ -290,6 +291,22 @@ def test_training_learns_and_writes_a_lockable_bundle(tmp_path):
     assert json.loads((tmp_path / "thresholds.json").read_text()) == card["thresholds"]
     reloaded = load_model(str(tmp_path / "weights.pt"), {**cfg["arch"], "heads": cfg["heads"]})
     assert n_params(reloaded) == card["parameters"]
+    wa = card["weight_averaging"]                                   # averaged or not, still one plain state_dict
+    assert wa["epochs"] == 2 and isinstance(wa["used"], bool) and "averaged_stemi_spec_at_0.94" in wa
+    assert all("stemi_spec_at_0.94" in h for h in card["history"])
+
+
+def test_selection_score_modes():
+    from ecg_training.train import selection_score, spec_at_sens
+    rng = np.random.default_rng(1)
+    heads = ["acute_mi", "stemi", "af"]
+    y = np.r_[np.ones(50), np.zeros(450)]
+    tu = pd.DataFrame({h: y for h in heads})
+    p = np.c_[rng.random(500), np.r_[rng.normal(2, 1, 50), rng.normal(0, 1, 450)], rng.random(500)]
+    s_auc, _ = selection_score(tu, p, heads, {"metric": "mean_auroc"})
+    s_sp, info = selection_score(tu, p, heads, {"metric": "spec_at_sens", "head": "stemi", "sensitivity": 0.94})
+    assert 0.4 < s_auc < 0.8 and abs(s_sp - info["stemi_spec_at_0.94"]) < 2e-3
+    assert info["stemi_spec_at_0.94"] == spec_at_sens(y, p[:, 1], 0.94)
 
 
 # --------------------------------------------------------------------------- serving container
