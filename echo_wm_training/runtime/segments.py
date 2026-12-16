@@ -10,7 +10,7 @@ Each apical view has 7 positions, listed here from the basal segment on the LEFT
 one spatial "slot" per position. A segment seen in more than one view is averaged over the views that show it.
 The apical long-axis (A3C) view cuts the apex between the standard apical segments (the 18-segment model gives
 it its own "anteroseptal apical" and "inferolateral apical" segments), so its two apical slots score NO segment
-(None): segments 13-16 come from A4C and A2C (clinical-lead decision 2, proposed 2026-10-18).
+(None): segments 13-16 come from A4C and A2C (clinical-lead decision 2, signed Sampson Kontomah, 2026-12-16).
 
 Territories follow the AHA standard assignment; individual coronary anatomy varies (dominance, wrap-around
 LAD), so territory output is "consistent with" a territory, never a coronary diagnosis.

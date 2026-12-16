@@ -203,7 +203,7 @@ endpoints:
     - {id: processing_time, label: "Processing time (median s)", metric: median, pred: runtime_s, goal: 60, direction: le, phase1: 45}
     - {id: data_completeness, label: "Data completeness (required elements)", metric: completeness, goal: 0.95, direction: ge, phase1: 0.98}
     # wall-motion extension: deck goals 0.85 for any abnormality; territory 0.80, global hypokinesis 0.85 and WMSI MAE 0.20
-    # PROPOSED in the clinical-lead sign-off sheet (2026-10-18; basis: Lin et al. 2022 external AUC 0.89-0.91), final once signed
+    # SIGNED by the clinical lead (Sampson Kontomah, 2026-12-16; echo sign-off item 4; basis: Lin et al. 2022 external AUC 0.89-0.91)
     - {id: wall_motion_sens, label: "Wall motion abnormality — sensitivity", metric: sensitivity, pred: agent_wall_motion, ref: ref_wma, positive: abnormal, goal: 0.85, direction: ge, phase1: null}
     - {id: wall_motion_spec, label: "Wall motion abnormality — specificity", metric: specificity, pred: agent_wall_motion, ref: ref_wma, positive: abnormal, goal: 0.85, direction: ge, phase1: null}
     - {id: lad_territory_sens, label: "LAD-territory abnormality — sensitivity", metric: sensitivity, pred: agent_terr_lad, ref: ref_terr_lad, positive: abnormal, goal: 0.80, direction: ge, phase1: null}
