@@ -146,6 +146,19 @@ python -m ecg_training.relabel \
 
 It prints counts per split (positives kept, positives masked) and writes `manifest_training_v2_relabel_counts.csv`. Retrain on v2 (steps 5-7). The Phase 2 reference applies the same rule when scoring (`ecg_training/reference.py`, called by `scripts/evaluate_cohorts.py`).
 
+### ECG 6 and run v3 (signed 2026-12-16)
+
+The v2 tuning split met the AF and acute MI goals. STEMI specificity reached only 0.925 at 0.92 sensitivity: 60% of the false positives had no STEMI-like read, and 12.5% were not-STEMI ECGs whose read describes ST elevation. The clinical lead, Sampson Kontomah, signed two steps on 2026-12-16:
+
+- **ECG 6a.** Review 50 such training ECGs plus 10 read-silent controls:
+  ```bash
+  python -m annotation.stemi_read_review sheet --negatives --manifest exports/ecg/manifest_training_v2.parquet --out ~/cardioai_exports/stemi_neg_review
+  ```
+  Review them in the notebook with `review(...)`, then score them with `python -m annotation.stemi_read_review score --dir ~/cardioai_exports/stemi_neg_review`.
+- **ECG 6b.** If 10 or more of the 50 show STEMI, set `labels.stemi_mask_read_negatives: true`; that rule goes into the code in the follow-up. Otherwise these ECGs stay negatives. They are never made positive.
+
+**Run v3.** Run `python -m ecg_training.train --manifest exports/ecg/manifest_training_v2.parquet --out exports/ecg/runs/v3_gpu --device cuda`. The epoch is picked on STEMI tuning specificity at 0.94 sensitivity, followed by weight averaging. Then run `python -m ecg_training.operating_points ... --run exports/ecg/runs/v3_gpu` before any test split is read.
+
 ## 3. Phase 2 validation
 
 1. Score the locked cohort inside MCP with the exported bundle and the same `ecg_training/runtime` code. Write `cardioai_work.ecg_predictions` with these columns:

@@ -41,6 +41,11 @@ labels:
   #   - negatives (stemi = 0, acute_mi = 0) are unchanged. The Phase 2 reference uses the same rule
   #     (ecg_training/reference.py: ref_stemi, ref_acute_mi).
   mi_requires_read: true
+  # ECG 6 (signed by the clinical lead, Sampson Kontomah, 2026-12-16): not-STEMI ECGs whose confirmed read describes
+  # ST elevation / acute injury go to a 50-ECG review (annotation/stemi_read_review.py --negatives). If 10 or more of
+  # the 50 show STEMI, this group is masked for STEMI in training and in ref_stemi (stemi_mask_read_negatives: true,
+  # set only after that result); otherwise they stay negatives. Never relabelled positive (no code + troponin).
+  stemi_mask_read_negatives: false
   stemi_read_regex: '(?i)(st[- ]?(segment )?elevation|acute (myocardial )?infarct\w*|acute mi\b|\bstemi\b|injury current|\binjury\b)'
   acute_mi_read_regex: '(?i)(st[- ]?(segment )?(elevation|depression)|acute (myocardial )?infarct\w*|acute mi\b|\bn?stemi\b|injury current|\binjury\b|t[- ]?wave inversion|inverted t[- ]?waves?|ischemi\w*|ischaemi\w*)'
   # af    = 1 : confirmed (over-read) statement says atrial fibrillation or flutter on THIS tracing
