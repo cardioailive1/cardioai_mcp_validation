@@ -11,7 +11,7 @@ arch: {width: 1.0, d: 128, dropout: 0.2}
 # Labels: echo report text (FACT_ECHO_TEST.ECHO_NOTE) parsed by labels.parse_report; structured LVEF from the
 # echo measurement table when mapped (config/modality_tables.yaml echo.measurement_table), else the report.
 labels:
-  unmentioned_normal: true           # abnormal walls listed -> segments not mentioned are normal (in the model card)
+  unmentioned_normal: true           # rule 8, signed (Sampson Kontomah, 2026-12-16, echo sign-off item 1): abnormal walls listed -> segments not mentioned are normal (in the model card)
   lvef_source: [measurement, report]
   # territory and any-abnormality heads are scored from the segment outputs; these are the report-derived
   # references they are tuned and tested against
@@ -65,8 +65,8 @@ thresholds:
   terr_lcx: {target_sensitivity: 0.85}
   global_hypokinesis: {target_sensitivity: 0.90}
 
-# Findings that need further work-up (re-applied by the app from the model card). PROPOSED in the clinical-lead
-# sign-off sheet (2026-10-18), each tied to a guideline; final once signed. The app applies the LVEF rules to
+# Findings that need further work-up (re-applied by the app from the model card). SIGNED by the clinical lead
+# (Sampson Kontomah, 2026-12-16, echo sign-off item 3), each tied to a guideline. The app applies the LVEF rules to
 # EchoNet's volumetric EF when the echo analysis has it, and to this model's estimate only when run alone.
 red_flags:
   lvef_le_40: {value: lvef_pct, max: 40.0, text: "LVEF <= 40%: heart failure with reduced EF range (2022 AHA/ACC/HFSA)"}

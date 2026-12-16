@@ -295,7 +295,7 @@ def lvef_rows_sql(modality_cfg: dict, start: Optional[str] = None, end: Optional
 
 def lvef_table(rows: pd.DataFrame, results_cfg: dict) -> pd.DataFrame:
     """One LVEF per patient and echo date. Several stored values (biplane, 3-D, visual) -> the first method in
-    results.method_priority (proposed; the clinical lead confirms on the sign-off sheet); several values of that
+    results.method_priority (biplane > 3-D > single-plane > visual; the order signed for LV volumes, echo sign-off 5c); several values of that
     method -> their median. Columns: person_id, clinic_number, lvef_date, lvef, lvef_method, n_values, n_methods."""
     cols = ["person_id", "clinic_number", "lvef_date", "lvef", "lvef_method", "n_values", "n_methods"]
     if rows.empty:

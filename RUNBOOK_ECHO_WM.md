@@ -18,7 +18,7 @@ The model is trained **only on Mayo data** inside the MCP workspace, like the EC
 | Periods | Echos before 2020-01-01 train it, 2020 tunes it, 2021 onward (plus held-out sites) tests it. Patients in the locked Phase 2 echo cohort never train it |
 | Mayo data | **Reports:** `FACT_ECHO_TEST.ECHO_NOTE`. **Images:** echo DICOM requested for de-identification from `FACT_RADIOLOGY_DICOM_INVENTORY` (`MODALITY = 'US'`) |
 | Labels | Automatic: the report's wall-motion statement parsed into 17 segment scores (`labels.parse_report`), audited by data scientists and the cardiologist (`annotation/LABEL_AUDIT.md`). Views: automatic first (DICOM tags, the machine's measurement reports, clusters whose tagged clips agree); people label only the remaining clusters (about 60 pictures) and, if needed, a few hundred single clips |
-| Phase 2 goals | Any wall-motion abnormality: sensitivity and specificity ≥ 0.85 (deck). Proposed (clinical-lead sign-off sheet): each territory ≥ 0.80, global hypokinesis ≥ 0.85, WMSI error ≤ 0.20 |
+| Phase 2 goals | Any wall-motion abnormality: sensitivity and specificity ≥ 0.85 (deck). Signed (Sampson Kontomah, 2026-12-16, sign-off item 4): each territory ≥ 0.80, global hypokinesis ≥ 0.85, WMSI error ≤ 0.20 |
 | Exported | `weights.pt`, `thresholds.json`, `model_card.json` only |
 
 ## 1. Before you start
@@ -30,7 +30,7 @@ The model is trained **only on Mayo data** inside the MCP workspace, like the EC
 | Echo link | MCP (2026-10-21): no shared key; a `FACT_ECHO_TEST` row links to its DICOM study by `PATIENT_CLINIC_NUMBER` and date (`echo.mcp.link.mode: clinic_date`). MCP (2026-10-28): echo DICOM is in `FACT_RADIOLOGY_DICOM_INVENTORY` (`MODALITY = 'US'`, echo named in `STUDY_DESCRIPTION`) and is requested like CMR; `ECHO_PERFORMED_TEST_DK` → `DIM_ECHO_TEST` names the ordered test. Both sides are kept to transthoracic echo (`echo.mcp.filters`, proposed) before the date link; patient-days still holding two TTE reports or studies are dropped and counted (`find_echo_studies`). Confirm the `DIM_ECHO_TEST` key and description names, then check the filters against the real description counts. Adam Resnick (2026-11-04): the choice of descriptions is ours; use the Term Finder in the My First Query notebook (`/data/intro/Introduction_Notebooks/Accelerate`) to list the echo descriptions and settle `echo.mcp.filters`. `DIM_ECHO_TEST` is a lookup of test types only (no patient or exam), which is how the code uses it |
 | Patient IDs | OMOP `person.person_source_value` = `PATIENT_CLINIC_NUMBER` (MCP 2026-10-28): `echo.mcp.person_map` is filled in |
 | Expert LVEF | MCP (2026-10-28): `FACT_ECHO_RESULTS.ECHO_RESULT_VALUE`, type in `DIM_ECHO_TEST_RESULT_TYPE` (`ECHO_TEST_RESULT_NAME` / `_DESCRIPTION`). The OMOP ETL loads no echo tables, so this is the LVEF source: `echo.mcp.results` (confirm the key names; method order biplane > 3-D > single-plane > visual, the same order the clinical lead signed for the LV volumes on 2026-12-09) |
-| Clinical lead | Signs the sign-off sheet "Echo Wall-Motion Agent: Clinical Lead Sign-off": the echo rule sheet (LABEL_AUDIT.md §1.3), the A3C apical slots (proposed: not scored) and the AHA territory map (`runtime/segments.py`), the red-flag cut-offs (`config.yaml` → `red_flags`) and the Phase 2 goals (`config/cohorts/echo.yaml`). The code already holds the proposals; amendments are applied before training |
+| Clinical lead | Signed the sign-off sheet "Echo Wall-Motion Agent: Clinical Lead Sign-off" items 1-4 (Sampson Kontomah, 2026-12-16): the echo rule sheet (LABEL_AUDIT.md §1.3, incl. rules 4 and 8), the A3C apical slots (not scored) and the AHA territory map (`runtime/segments.py`), the red-flag cut-offs (`config.yaml` → `red_flags`) and the Phase 2 goals (`config/cohorts/echo.yaml`). Section 5 signed 2026-12-09 |
 
 Queries run in BigQuery through `make_engine("bigquery", study)` (RUNBOOK_MRI.md, "Querying the data").
 
@@ -200,7 +200,7 @@ Queries run in BigQuery through `make_engine("bigquery", study)` (RUNBOOK_MRI.md
 
 - Answered by MCP (2026-10-28): echo DICOM is in the inventory; `person_id` via `person.person_source_value`; LVEF in `FACT_ECHO_RESULTS`; same-day studies told apart by `DIM_ECHO_TEST` and `STUDY_DESCRIPTION`.
 - To confirm in the workspace: the `DIM_ECHO_TEST`, `FACT_ECHO_RESULTS` and `DIM_ECHO_TEST_RESULT_TYPE` key names; whether `FACT_ECHO_TEST` still carries `PATIENT_DK` (MCP is retiring it in some tables) or `PATIENT_CLINIC_NUMBER`.
-- Clinical lead: sign the sign-off sheet (rule sheet incl. rules 4 and 8, A3C apical slots, territory map, red flags, goals). Proposals are in the code, marked proposed.
+- Clinical lead: sign-off items 1-4 signed (Sampson Kontomah, 2026-12-16); the code holds them as signed.
 - Territory output is "consistent with" an AHA territory, not a coronary diagnosis: coronary anatomy varies (dominance, wrap-around LAD).
 
 
@@ -217,3 +217,16 @@ Signed by the clinical lead, Sampson Kontomah, after Galax Womack's questions of
 | 5e Exceptions | Targets unchanged; a named exception per element, signed; never LVEF or wall motion; gap from the source; complete-case check holds | `completeness_exceptions` in `config/cohorts/echo.yaml`; `evaluate.complete_case_check`, run by `scripts/evaluate_cohorts.py` |
 
 Counts for the matching and index rules (safe to share): `exam_match.summary(pairs, index)`.
+
+## Signed 2026-12-16: report-reading rules, territory map, red flags, Phase 2 goals (sign-off items 1-4)
+
+Signed by the clinical lead, Sampson Kontomah, on the echo wall-motion sign-off sheet. All four items were approved as proposed; the code already held them.
+
+| Item | Rule | Code |
+|---|---|---|
+| 1 Report-reading rules | Rule sheet in LABEL_AUDIT.md §1.3. Rule 8: when abnormal walls are listed, the unmentioned segments are normal. Rule 4: "septal" and "lateral" are assigned to both walls on that side | `labels.parse_report`; `labels.unmentioned_normal` |
+| 2 Segments and territories | A3C apical slots not scored; AHA 17-segment model; AHA segment-to-territory map | `runtime/segments.py` |
+| 3 Red flags | LVEF ≤ 40% and ≤ 35%, regional and multi-territory abnormality, apical akinesis, WMSI ≥ 2.0 | `config.yaml` → `red_flags` |
+| 4 Phase 2 goals | Any abnormality ≥ 0.85; each territory ≥ 0.80; global hypokinesis ≥ 0.85; WMSI error ≤ 0.20 | `config/cohorts/echo.yaml` endpoints |
+
+With items 1-4 and section 5 signed, the blind label audit (about 300 reports) can start once the cohort is locked.
