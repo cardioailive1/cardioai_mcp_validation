@@ -159,6 +159,38 @@ def _git_commit() -> Optional[str]:
         return None
 
 
+def spec_at_sens(y, p, target_sens: float) -> float:
+    """Tuning specificity at the threshold fit_threshold gives for target_sens."""
+    y, p = np.asarray(y), np.asarray(p)
+    if (y == 1).sum() < 5 or (y == 0).sum() == 0:
+        return float("nan")
+    thr, _ = fit_threshold(y, p, target_sens)
+    return float(((y == 0) & (p < thr)).sum() / (y == 0).sum())
+
+
+def selection_score(tu: pd.DataFrame, p_tu: np.ndarray, heads: List[str], sel: dict) -> tuple[float, dict]:
+    """The number early stopping and weight averaging maximise, on the tuning split.
+    metric mean_auroc (v1/v2): mean tuning AUROC over heads.
+    metric spec_at_sens (v3, 2026-12-16): tuning specificity of `head` at `sensitivity` (STEMI at 0.94: its
+    specificity, not AUROC, is the Phase 2 goal that is short); mean AUROC breaks ties."""
+    aucs = {}
+    for j, h in enumerate(heads):
+        y = tu[h].to_numpy()
+        lab = ~np.isnan(y)
+        aucs[h] = _auc(y[lab], p_tu[lab, j])
+    mean_auc = float(np.nanmean(list(aucs.values()))) if any(not math.isnan(a) for a in aucs.values()) else float("nan")
+    info = {"tune_auroc": aucs}
+    if sel.get("metric", "mean_auroc") == "spec_at_sens":
+        h = sel["head"]
+        j = heads.index(h)
+        y = tu[h].to_numpy()
+        lab = ~np.isnan(y)
+        sp = spec_at_sens(y[lab], p_tu[lab, j], float(sel["sensitivity"]))
+        info[f"{h}_spec_at_{sel['sensitivity']}"] = sp
+        return (sp + 1e-3 * mean_auc if not math.isnan(sp) else -1.0), info
+    return mean_auc, info
+
+
 def train(m: pd.DataFrame, cfg: dict, out_dir: str, loader: Loader = read_any, device: Optional[str] = None,
           log: Callable[[str], None] = print) -> dict:
     heads, tc = cfg["heads"], cfg["train"]
@@ -182,7 +214,8 @@ def train(m: pd.DataFrame, cfg: dict, out_dir: str, loader: Loader = read_any, d
     pos_weight = torch.tensor(np.clip((1 - prev) / prev, 1.0, 50.0), dtype=torch.float32, device=device)
     opt = torch.optim.AdamW(model.parameters(), lr=float(tc["lr"]), weight_decay=float(tc["weight_decay"]))
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=float(tc["lr"]), total_steps=max(1, int(tc["epochs"]) * max(1, len(dl))))
-    best, best_state, bad, history = -1.0, None, 0, []
+    best, best_state, bad, history = -float("inf"), None, 0, []
+    sel = tc.get("selection") or {"metric": "mean_auroc"}
     for ep in range(1, int(tc["epochs"]) + 1):
         model.train()
         t0, tot, nb = time.time(), 0.0, 0
@@ -196,10 +229,13 @@ def train(m: pd.DataFrame, cfg: dict, out_dir: str, loader: Loader = read_any, d
             sched.step()
             tot, nb = tot + loss.item(), nb + 1
         p_tu = predict(model, ds_tu, device, num_workers=nw)
-        aucs = {h: _auc(tu[h].to_numpy()[~np.isnan(tu[h].to_numpy())], p_tu[~np.isnan(tu[h].to_numpy()), j]) for j, h in enumerate(heads)}
-        score = float(np.nanmean(list(aucs.values()))) if any(not math.isnan(a) for a in aucs.values()) else -float(tot / max(nb, 1))
-        history.append({"epoch": ep, "train_loss": tot / max(nb, 1), "tune_auroc": aucs, "score": score, "seconds": time.time() - t0})
-        log(f"epoch {ep}: loss {tot / max(nb, 1):.4f}  tune AUROC {', '.join(f'{h} {a:.3f}' for h, a in aucs.items())}")
+        score, info = selection_score(tu, p_tu, heads, sel)
+        if math.isnan(score):
+            score = -float(tot / max(nb, 1))
+        aucs = info["tune_auroc"]
+        extra = "".join(f"  {k} {v:.3f}" for k, v in info.items() if k != "tune_auroc")
+        history.append({"epoch": ep, "train_loss": tot / max(nb, 1), **info, "score": score, "seconds": time.time() - t0})
+        log(f"epoch {ep}: loss {tot / max(nb, 1):.4f}  tune AUROC {', '.join(f'{h} {a:.3f}' for h, a in aucs.items())}{extra}")
         if score > best:
             best, bad = score, 0
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -209,6 +245,40 @@ def train(m: pd.DataFrame, cfg: dict, out_dir: str, loader: Loader = read_any, d
                 log(f"early stop at epoch {ep}")
                 break
     model.load_state_dict(best_state, strict=True)
+    swa_info = {"used": False}
+    sw = tc.get("swa") or {}
+    if int(sw.get("epochs", 0)) > 0:
+        # Weight averaging (2026-12-16): continue from the best weights at a low constant LR and average the weights
+        # of each epoch. The result is ONE plain state_dict (one weights.pt), kept only if it scores higher on the
+        # tuning selection score than the best single epoch.
+        from torch.optim.swa_utils import SWALR, AveragedModel, update_bn
+        swa_model = AveragedModel(model)
+        opt2 = torch.optim.AdamW(model.parameters(), lr=float(sw.get("lr", 2e-4)), weight_decay=float(tc["weight_decay"]))
+        swa_sched = SWALR(opt2, swa_lr=float(sw.get("lr", 2e-4)), anneal_epochs=1)
+        for ep in range(1, int(sw["epochs"]) + 1):
+            model.train()
+            for x, y, mask in dl:
+                x, y, mask = x.to(device), y.to(device), mask.to(device)
+                loss = masked_bce(model(x), y, mask, pos_weight)
+                opt2.zero_grad(set_to_none=True)
+                loss.backward()
+                nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                opt2.step()
+            swa_sched.step()
+            swa_model.update_parameters(model)
+        update_bn(dl, swa_model, device=device)
+        p_swa = predict(swa_model.module, ds_tu, device, num_workers=nw)
+        s_swa, info_swa = selection_score(tu, p_swa, heads, sel)
+        swa_info = {"used": bool(s_swa > best), "epochs": int(sw["epochs"]), "lr": float(sw.get("lr", 2e-4)),
+                    "score_best_epoch": best, "score_averaged": s_swa, **{f"averaged_{k}": v for k, v in info_swa.items()}}
+        log(f"weight averaging over {sw['epochs']} epochs: selection score {s_swa:.4f} vs best epoch {best:.4f} -> "
+            f"{'averaged weights kept' if swa_info['used'] else 'best epoch kept'}")
+        if swa_info["used"]:
+            best = s_swa
+            best_state = {k: v.detach().cpu().clone() for k, v in swa_model.module.state_dict().items()}
+            model.load_state_dict(best_state, strict=True)
+        else:
+            model.load_state_dict(best_state, strict=True)
     torch.save(best_state, out / "weights.pt")                       # plain state_dict only
 
     p_tu = predict(model, ds_tu, device, num_workers=nw)
@@ -237,6 +307,7 @@ def train(m: pd.DataFrame, cfg: dict, out_dir: str, loader: Loader = read_any, d
         "manifest_sha256": manifest_hash(m, heads), "data_summary": summary(m, heads).to_dict("records"),
         "ecgs_without_waveform": n_no_waveform,
         "training": {k: v for k, v in tc.items()}, "history": history, "best_tune_score": best,
+        "weight_averaging": swa_info,
         "metrics": {k: v.to_dict("records") for k, v in metrics.items()},
         "environment": {"python": platform.python_version(), "torch": torch.__version__, "device": device},
         "code_commit": _git_commit(),

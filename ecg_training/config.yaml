@@ -68,11 +68,18 @@ splits:
 arch: {width: 1.0, dropout: 0.2}
 
 train:
-  epochs: 40
+  epochs: 60                        # v3 (2026-12-16): 40 -> 60, patience 6 -> 10 (GPU run)
   batch_size: 128
   lr: 0.001
   weight_decay: 0.0001
-  patience: 6                       # early stopping on mean tuning AUROC across heads
+  patience: 10
+  # Early stopping / model choice on the tuning split. v1-v2 used mean AUROC over heads. v3: STEMI tuning
+  # specificity at 0.94 sensitivity, the Phase 2 goal still short after v2 (0.909 at 0.94; AF and acute MI pass).
+  # The thresholds are still fitted afterwards by the signed rule below; this only picks the epoch.
+  selection: {metric: spec_at_sens, head: stemi, sensitivity: 0.94}
+  # Weight averaging after early stopping: from the best epoch, 8 more epochs at a constant low LR, weights averaged;
+  # kept only if the selection score is higher. Still one weights.pt (export rule unchanged).
+  swa: {epochs: 8, lr: 0.0002}
   num_workers: 8
   augment: {amplitude: [0.9, 1.1], shift_s: 0.2, noise_mv: 0.02, lead_dropout_p: 0.05}
 
