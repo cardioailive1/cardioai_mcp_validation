@@ -46,6 +46,7 @@ _REASON = (
     "TIMESTAMP_MISSING",
     "TIMESTAMP_NOT_MINUTE_TRUNCATION",
     "ACCESSION_MISSING_OR_DIFFERENT",
+    "ACCESSION_REUSED_WITHIN_COHORT",
 )
 
 
@@ -246,6 +247,19 @@ def prepare_provisional_echo_crosswalk(
                     decision = _CANDIDATE
         statuses.append(decision)
     frame["review_status"] = statuses
+    if require_shared_accession:
+        # Local cohort check only. Global source-system uniqueness still
+        # requires Adam/Mayo. Ambiguous accessions cannot become candidates.
+        mask = frame.review_status.eq(_CANDIDATE)
+        normalized = (
+            frame.loc[mask, "eims_accession"].astype("string")
+            .str.strip().str.upper()
+        )
+        repeated = normalized.duplicated(keep=False)
+        if repeated.any():
+            frame.loc[normalized.index[repeated], "review_status"] = (
+                "ACCESSION_REUSED_WITHIN_COHORT"
+            )
     if not frame.review_status.isin(_REASON).all():
         raise ValueError("Unexpected candidate-screen outcome")
     selected = frame.review_status.eq(_CANDIDATE)
