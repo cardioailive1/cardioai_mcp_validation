@@ -72,7 +72,7 @@ def prepare_source_evidence_snapshot(
             raise ValueError("Provisional matched candidate lacks equal accession")
         if str(row.other_source_id).strip() != "47918":
             raise ValueError("Candidate is not Epic")
-        if row.pair_scope != "unique" or row.competing_records is not False:
+        if row.pair_scope != "unique" or pd.isna(row.competing_records) or bool(row.competing_records):
             raise ValueError("Competing/ambiguous candidate")
         if (row.eims_test_records != 1 or row.other_test_records != 1
                 or row.total_test_records != 2):
@@ -81,7 +81,7 @@ def prepare_source_evidence_snapshot(
         b = pd.to_datetime(row.other_datetime, errors="coerce")
         if pd.isna(a) or pd.isna(b) or a.floor("min") != b:
             raise ValueError("Candidate violates minute-truncation screen")
-    private = review.loc[:, _SOURCE].copy(deep=True)
+    private = review.loc[:, list(_SOURCE)].copy(deep=True)
     for name, val in _MARKERS.items():
         private[name] = val
     private["cohort_approval_status"] = _UNAPPROVED
