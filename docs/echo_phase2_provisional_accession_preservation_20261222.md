@@ -105,6 +105,42 @@ as a pair**; if the first succeeds and the second fails, keep the first
 immutable, inspect the failure and use a **new evidence version** if
 necessary. Never delete or overwrite to force them to match.
 
+## Recover a successful create followed by nullable-boolean readback error
+
+The BigQuery WRITE_EMPTY operation completes **before** the source-evidence
+readback assertion. If a load succeeded but an assertion reported
+`Saved evidence differs from preview`, do **not** rerun either save,
+drop the evidence table, or create a replacement version. An Arrow-backed
+BigQuery BooleanDtype may return nullable boolean `<NA>` for source
+`np.nan`; pandas does not consider these equal in a mixed `object`
+column even with `check_dtype=False`.
+
+Commit `a1d2abdc` added `verify_existing_source_evidence_snapshot()`
+and normalizes only `competing_records` to nullable BooleanDtype.
+Actual `False` versus missing, real accession/FPK/timestamp differences,
+and changed clinical gates still fail. Once synced, in **the same MCP
+IPython session** with `eng`, `v2`, `evidence` still present:
+
+    import importlib
+    import echo_wm_training.phase2_accession_evidence_snapshot as snapshot_mod
+    importlib.reload(snapshot_mod)
+
+    cohort_target = "echo_analytic_phase2_eims_epic_provisional_v2"
+    evidence_target = "echo_phase2_accession_evidence_20261222_v1"
+
+    print("COHORT_EXISTS:", eng.table_exists(eng.work_name(cohort_target)))
+    print("EVIDENCE_EXISTS:", eng.table_exists(eng.work_name(evidence_target)))
+
+    if eng.table_exists(eng.work_name(evidence_target)):
+        print(snapshot_mod.verify_existing_source_evidence_snapshot(
+            eng, evidence, target=evidence_target,
+        ))
+
+After a success, use the already described post-save checks; don't
+write again. If it still fails, **stop** and examine differences locally
+in Mayo, without publishing patient-level or source values. Do not call
+a false/null discrepancy equivalent, and do not bypass verification.
+
 ## Immediate post-save read-only checks
 
     original = eng.read_table("echo_analytic")

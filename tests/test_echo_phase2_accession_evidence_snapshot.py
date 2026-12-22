@@ -7,7 +7,8 @@ from echo_wm_training.eims_provisional_crosswalk import (
 )
 from echo_wm_training.phase2_provisional_crosswalk_cohort import _make_preview
 from echo_wm_training.phase2_accession_evidence_snapshot import (
-    _MARKERS, prepare_source_evidence_snapshot, save_source_evidence_snapshot,
+    _MARKERS, _assert_readback_matches, prepare_source_evidence_snapshot,
+    save_source_evidence_snapshot, verify_existing_source_evidence_snapshot,
 )
 from tests.test_echo_phase2_provisional_crosswalk_cohort import MemoryEngine, STUDY
 from tests.test_eims_provisional_crosswalk import _inputs
@@ -97,3 +98,66 @@ def test_no_write_to_unapproved_nonversioned_location():
                 acknowledge_unverified=True,
             )
     assert engine.write_count == 0
+
+
+
+def test_bigquery_null_boolean_roundtrip_and_recovery_is_read_only():
+    base, _, ev = _prepared()
+    original = ev.private_evidence.copy(deep=True)
+    # Simulate a BigQuery -> pandas Arrow BooleanDtype readback. Some
+    # source rows have np.nan, which becomes pd.NA on return from BigQuery.
+    actual = original.copy(deep=True)
+    actual["competing_records"] = actual["competing_records"].astype("boolean")
+    assert pd.isna(original["competing_records"]).any()
+    assert actual["competing_records"].isna().any()
+    _assert_readback_matches(original, actual)
+
+    class BigQueryLikeEngine(MemoryEngine):
+        def read_table(self, name):
+            frame = super().read_table(name)
+            if name.startswith("echo_phase2_accession_evidence_"):
+                frame["competing_records"] = frame["competing_records"].astype(
+                    "boolean"
+                )
+            return frame
+
+    eng = BigQueryLikeEngine(base)
+    target = save_source_evidence_snapshot(
+        eng, STUDY, ev, acknowledge_unverified=True,
+    )
+    assert target.endswith("_v1")
+    assert verify_existing_source_evidence_snapshot(eng, ev) == (
+        "SAVED_SOURCE_EVIDENCE_VERIFIED_UNAPPROVED"
+    )
+    assert eng.write_count == 1 and eng.overwrite_count == 0
+    pd.testing.assert_frame_equal(base, eng.tables["echo_analytic"])
+
+
+def test_boolean_null_must_not_be_misread_as_false():
+    _, _, ev = _prepared()
+    original = ev.private_evidence.copy(deep=True)
+    saved = original.copy(deep=True)
+    saved["competing_records"] = saved["competing_records"].astype("boolean")
+    pos = saved.index[saved["competing_records"].isna()][0]
+    saved.loc[pos, "competing_records"] = False
+    with pytest.raises(ValueError, match="differs from preview"):
+        _assert_readback_matches(original, saved)
+
+
+def test_readback_rejects_source_id_or_gate_mutations():
+    base, _, ev = _prepared()
+    original = ev.private_evidence.copy(deep=True)
+    for field, new_val in (
+        ("eims_accession", "WRONG-ACCESSION"),
+        ("model_scoring_permission", "ALLOWED"),
+    ):
+        saved = original.copy(deep=True)
+        saved["competing_records"] = saved["competing_records"].astype("boolean")
+        saved.loc[0, field] = new_val
+        with pytest.raises(ValueError, match="differs from preview"):
+            _assert_readback_matches(original, saved)
+
+    eng = MemoryEngine(base)
+    with pytest.raises(FileNotFoundError):
+        verify_existing_source_evidence_snapshot(eng, ev)
+    assert eng.write_count == 0
