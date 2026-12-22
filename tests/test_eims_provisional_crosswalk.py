@@ -284,3 +284,42 @@ def test_runner_reuses_staged_extract_and_does_not_write(monkeypatch):
     result = run_provisional_echo_crosswalk(ReadOnlyEngine(), study)
     assert len(result.private_candidate_pairs) == 3
     assert counts == {"extract": 1, "source": 1}
+
+
+
+def test_accession_gated_scenario_is_stricter_and_stays_unapproved():
+    base, staged, timing = _inputs()
+    p = timing.private_pairs
+    p["eims_accession"] = "ACC-" + p.person_id.astype(str)
+    p["other_accession"] = p["eims_accession"]
+    # Matching accession with a different ID must be withheld, regardless
+    # of the exact minute relationship.
+    p.loc[p.person_id.eq(2), "other_accession"] = "OTHER-ACC"
+    p.loc[p.person_id.eq(10), "other_accession"] = None
+    restricted = prepare_provisional_echo_crosswalk(
+        base, staged, timing, small_cell=1, require_shared_accession=True,
+    )
+    status = restricted.private_review.set_index("person_id").review_status
+    assert status.loc[1] == _CANDIDATE
+    assert status.loc[2] == "ACCESSION_MISSING_OR_DIFFERENT"
+    assert status.loc[10] == "ACCESSION_MISSING_OR_DIFFERENT"
+    assert status.loc[3] == "TIMESTAMP_NOT_MINUTE_TRUNCATION"
+    assert status.loc[4] == "COMPETING_OR_MULTIPLE_TTES"
+    assert restricted.private_candidate_pairs.person_id.tolist() == [1]
+    # Existing single-EIMS-only candidate remains; it is NOT called
+    # a verified Epic/EIMS pair.
+    proposed = restricted.private_overlay.set_index("person_id")
+    assert proposed.loc[1, "lv_end_diastolic_volume"] == 101.
+    assert pd.isna(proposed.loc[2, "lv_end_systolic_volume"])
+    assert pd.isna(proposed.loc[10, "lv_end_diastolic_volume"])
+    assert proposed.loc[8, "lv_end_diastolic_volume"] == 107.
+    assert "matched_exam" not in restricted.private_review
+    assert "clinical_approved" not in restricted.private_review
+
+
+def test_accession_gated_scenario_fails_closed_without_source_columns():
+    base, staged, timing = _inputs()
+    with pytest.raises(ValueError, match="pair evidence"):
+        prepare_provisional_echo_crosswalk(
+            base, staged, timing, require_shared_accession=True,
+        )
