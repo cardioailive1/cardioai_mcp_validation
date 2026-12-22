@@ -84,7 +84,7 @@ def test_read_only_preview_does_not_write(monkeypatch):
     )
     import echo_wm_training.phase2_provisional_crosswalk_cohort as module
     monkeypatch.setattr(module, "run_provisional_echo_crosswalk",
-                        lambda eng, study: crosswalk)
+                        lambda eng, study, **_kwargs: crosswalk)
     preview = preview_provisional_echo_cohort(
         engine, STUDY, expected_n=len(base),
     )
@@ -219,3 +219,42 @@ def test_multiple_duplicate_saved_keys_and_different_sizes_rejected():
     duplicate.loc[1, "person_id"] = duplicate.loc[0, "person_id"]
     with pytest.raises(ValueError, match="duplicate|identity|keys|readiness"):
         _make_preview(duplicate, crosswalk, expected_n=len(base), small_cell=11)
+
+
+
+def test_accession_gated_v2_is_staged_only_by_explicit_opt_in():
+    from echo_wm_training.phase2_provisional_crosswalk_cohort import _make_preview
+    base, staged, timing = _inputs()
+    p = timing.private_pairs
+    p["eims_accession"] = "ACC-" + p.person_id.astype(str)
+    p["other_accession"] = p.eims_accession
+    p.loc[p.person_id.eq(2), "other_accession"] = "DIFFERENT"
+    p.loc[p.person_id.eq(10), "other_accession"] = None
+    crosswalk = prepare_provisional_echo_crosswalk(
+        base, staged, timing, small_cell=1, require_shared_accession=True,
+    )
+    preview = _make_preview(
+        base, crosswalk, expected_n=len(base), small_cell=11,
+    )
+    out = preview.version.set_index("person_id")
+    assert out.loc[1, "lv_end_diastolic_volume"] == 101.0
+    assert pd.isna(out.loc[2, "lv_end_systolic_volume"])
+    assert pd.isna(out.loc[10, "lv_end_diastolic_volume"])
+    # Existing saved values and conservative EIMS-only candidates untouched.
+    assert out.loc[2, "lv_end_diastolic_volume"] == 88.0
+    assert out.loc[8, "lv_end_diastolic_volume"] == 107.0
+    engine = MemoryEngine(base)
+    with pytest.raises(PermissionError):
+        save_provisional_echo_cohort(
+            engine, STUDY, preview,
+            target="echo_analytic_phase2_eims_epic_provisional_v2",
+        )
+    name = save_provisional_echo_cohort(
+        engine, STUDY, preview,
+        target="echo_analytic_phase2_eims_epic_provisional_v2",
+        acknowledge_unapproved=True,
+    )
+    assert name.endswith("_v2")
+    assert engine.write_count == 1 and engine.overwrite_count == 0
+    assert "echo_analytic" in engine.tables
+    pd.testing.assert_frame_equal(base, engine.tables["echo_analytic"])
