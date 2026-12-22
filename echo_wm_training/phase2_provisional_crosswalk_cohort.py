@@ -47,6 +47,7 @@ class ProvisionalEchoCohortPreview:
     safe_candidate_summary: pd.DataFrame = field(repr=False)
     safe_completeness: pd.DataFrame = field(repr=False)
     readiness: pd.DataFrame = field(repr=False)
+    source_review: pd.DataFrame = field(repr=False)
     status: str = _UNAPPROVED
 
 
@@ -146,6 +147,7 @@ def _make_preview(
         safe_candidate_summary=crosswalk.safe_candidate_summary.copy(deep=True),
         safe_completeness=crosswalk.safe_completeness.copy(deep=True),
         readiness=readiness,
+        source_review=crosswalk.private_review.copy(deep=True),
     )
 
 
