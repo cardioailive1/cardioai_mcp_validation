@@ -151,12 +151,15 @@ def _make_preview(
 
 def preview_provisional_echo_cohort(
     eng, study: dict, *, expected_n: int = 1500,
+    require_shared_accession: bool = False,
 ) -> ProvisionalEchoCohortPreview:
     """Read-only provisional cohort constructor, never creates BigQuery tables."""
     if study.get("study_id") != _STUDY:
         raise ValueError("Unexpected study ID")
     saved = eng.read_table("echo_analytic")
-    crosswalk = run_provisional_echo_crosswalk(eng, study)
+    crosswalk = run_provisional_echo_crosswalk(
+        eng, study, require_shared_accession=require_shared_accession,
+    )
     return _make_preview(
         saved, crosswalk, expected_n=expected_n,
         small_cell=int(study.get("small_cell", 11)),
