@@ -117,12 +117,58 @@ def save_source_evidence_snapshot(
     if eng.table_exists(eng.work_name(target)):
         raise FileExistsError("Evidence snapshot exists; no overwrites")
     name = eng.write_table_new(private.copy(deep=True), target)
-    reread = eng.read_table(target)
+    # A BigQuery WRITE_EMPTY load may succeed even if readback verification
+    # raises. The table MUST be retained and verified read-only, not retried.
+    verify_existing_source_evidence_snapshot(eng, evidence, target=target)
+    return name
+
+
+def _assert_readback_matches(preview: pd.DataFrame, saved: pd.DataFrame) -> None:
+    """Compare values strictly, allowing only known Arrow null-boolean casting.
+
+    BigQuery BooleanDtype reads missing values as pd.NA, while a mixed
+    pandas source column uses np.nan. They are semantically identical NULL
+    values, but assert_frame_equal(check_dtype=False) still rejects them.
+    Do not blanket-stringify or fill missing values, since doing so could
+    conceal real source-ID, timestamp or clinical gating differences.
+    """
+    if list(preview.columns) != list(saved.columns) or len(preview) != len(saved):
+        raise ValueError("Saved evidence schema or row count differs from preview")
+    left, right = _key_ordered(preview), _key_ordered(saved)
+    for frame in (left, right):
+        if "competing_records" not in frame:
+            raise ValueError("Missing source evidence field competing_records")
+        # An actual False is not equivalent to NULL; pandas BooleanDtype
+        # preserves that distinction and normalizes NaN versus pd.NA.
+        frame["competing_records"] = frame["competing_records"].astype("boolean")
     try:
         pd.testing.assert_frame_equal(
-            _key_ordered(private), _key_ordered(reread),
-            check_dtype=False, check_like=True,
+            left, right, check_dtype=False, check_like=True,
         )
-    except AssertionError as exc:
-        raise ValueError("Saved evidence differs from preview") from exc
-    return name
+    except (AssertionError, TypeError, ValueError):
+        raise ValueError("Saved evidence differs from preview after null normalization") from None
+
+
+def verify_existing_source_evidence_snapshot(
+    eng, evidence: SourceEvidencePreview, *,
+    target: str = "echo_phase2_accession_evidence_20261222_v1",
+) -> str:
+    """Read-only verification/recovery for an ALREADY CREATED Mayo evidence table.
+
+    Returns only a status string. Never rewrites, drops or exports records.
+    """
+    if not _TARGET.fullmatch(target):
+        raise ValueError("Invalid versioned evidence target name")
+    if evidence.status != "UNAPPROVED_SOURCE_EVIDENCE":
+        raise ValueError("Evidence must remain unapproved")
+    if not eng.table_exists(eng.work_name(target)):
+        raise FileNotFoundError("Versioned evidence table does not exist")
+    saved = eng.read_table(target)
+    _assert_readback_matches(evidence.private_evidence, saved)
+    for col, expected in _MARKERS.items():
+        if col not in saved or not saved[col].eq(expected).all():
+            raise ValueError("Persisted evidence provenance/clinical gates differ")
+    if ("cohort_approval_status" not in saved or
+            not saved["cohort_approval_status"].eq(_UNAPPROVED).all()):
+        raise ValueError("Persisted evidence wrongly asserts approval")
+    return "SAVED_SOURCE_EVIDENCE_VERIFIED_UNAPPROVED"
