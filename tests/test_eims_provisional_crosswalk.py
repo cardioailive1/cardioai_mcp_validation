@@ -323,3 +323,22 @@ def test_accession_gated_scenario_fails_closed_without_source_columns():
         prepare_provisional_echo_crosswalk(
             base, staged, timing, require_shared_accession=True,
         )
+
+
+
+def test_shared_accession_reused_across_candidate_patients_is_withheld():
+    base, staged, timing = _inputs()
+    p = timing.private_pairs
+    p["eims_accession"] = "ACC-" + p.person_id.astype(str)
+    p["other_accession"] = p.eims_accession
+    # Cases 1 and 2 would otherwise pass all screens. Both are withheld
+    # when their accession is duplicated across the candidate population.
+    p.loc[p.person_id.eq(2), ["eims_accession", "other_accession"]] = "ACC-1"
+    screened = prepare_provisional_echo_crosswalk(
+        base, staged, timing, small_cell=1, require_shared_accession=True,
+    )
+    decisions = screened.private_review.set_index("person_id").review_status
+    assert decisions.loc[1] == "ACCESSION_REUSED_WITHIN_COHORT"
+    assert decisions.loc[2] == "ACCESSION_REUSED_WITHIN_COHORT"
+    assert decisions.loc[10] == _CANDIDATE
+    assert screened.private_candidate_pairs.person_id.tolist() == [10]
