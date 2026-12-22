@@ -45,6 +45,8 @@ _REASON = (
     "INCOMPATIBLE_EXAM_SCOPE",
     "TIMESTAMP_MISSING",
     "TIMESTAMP_NOT_MINUTE_TRUNCATION",
+    "ACCESSION_MISSING_OR_DIFFERENT",
+    "ACCESSION_REUSED_WITHIN_COHORT",
 )
 
 
@@ -93,6 +95,14 @@ def _compatible_type(eims_description, epic_description) -> str:
     return "TYPE_SCREEN_PASSED_NOT_CLINICALLY_CONFIRMED"
 
 
+def _same_nonempty_accession(first, second) -> bool:
+    """Conservative equality screen, NOT a Mayo-verified accession crosswalk."""
+    if pd.isna(first) or pd.isna(second):
+        return False
+    a, b = str(first).strip().upper(), str(second).strip().upper()
+    return bool(a and b and a == b)
+
+
 def _truncate_match(eims_value, epic_value) -> str:
     first = pd.to_datetime(eims_value, errors="coerce")
     second = pd.to_datetime(epic_value, errors="coerce")
@@ -126,8 +136,12 @@ def prepare_provisional_echo_crosswalk(
     baseline: pd.DataFrame, staged: pd.DataFrame,
     timing: EimsTimingEncounterDiagnostics, *,
     small_cell: int = 11,
+    require_shared_accession: bool = False,
 ) -> ProvisionalEchoCrosswalk:
     """Evaluate identity candidates and WHAT-IF LV completeness; never persist.
+
+    Optionally require both source accessions to match, strictly as an
+    unconfirmed engineering assumption. Original behavior stays the default.
 
     All patient-day screening uses the original conservative staged policy.
     Potential new EIMS volume values are proposed only for missing baseline
@@ -153,6 +167,8 @@ def prepare_provisional_echo_crosswalk(
         "eims_datetime", "other_datetime", "eims_test_description",
         "other_test_description", "competing_records",
     ]
+    if require_shared_accession:
+        pair_cols += ["eims_accession", "other_accession"]
     if pairs.empty:
         pairs = pd.DataFrame(columns=pair_cols)
     if not set(pair_cols).issubset(pairs):
@@ -221,9 +237,29 @@ def prepare_provisional_echo_crosswalk(
                 decision = type_screen
             else:
                 relationship = _truncate_match(row["eims_datetime"], row["other_datetime"])
-                decision = _CANDIDATE if relationship == "MINUTE_TRUNCATION_MATCH" else relationship
+                if relationship != "MINUTE_TRUNCATION_MATCH":
+                    decision = relationship
+                elif require_shared_accession and not _same_nonempty_accession(
+                    row["eims_accession"], row["other_accession"],
+                ):
+                    decision = "ACCESSION_MISSING_OR_DIFFERENT"
+                else:
+                    decision = _CANDIDATE
         statuses.append(decision)
     frame["review_status"] = statuses
+    if require_shared_accession:
+        # Local cohort check only. Global source-system uniqueness still
+        # requires Adam/Mayo. Ambiguous accessions cannot become candidates.
+        mask = frame.review_status.eq(_CANDIDATE)
+        normalized = (
+            frame.loc[mask, "eims_accession"].astype("string")
+            .str.strip().str.upper()
+        )
+        repeated = normalized.duplicated(keep=False)
+        if repeated.any():
+            frame.loc[normalized.index[repeated], "review_status"] = (
+                "ACCESSION_REUSED_WITHIN_COHORT"
+            )
     if not frame.review_status.isin(_REASON).all():
         raise ValueError("Unexpected candidate-screen outcome")
     selected = frame.review_status.eq(_CANDIDATE)
@@ -310,7 +346,9 @@ def prepare_provisional_echo_crosswalk(
     )
 
 
-def run_provisional_echo_crosswalk(eng, study: dict) -> ProvisionalEchoCrosswalk:
+def run_provisional_echo_crosswalk(
+    eng, study: dict, *, require_shared_accession: bool = False,
+) -> ProvisionalEchoCrosswalk:
     """Mayo read-only runner: single staged extraction, no cohort writes."""
     if study.get("study_id") != _STUDY:
         raise ValueError("Unexpected study ID")
@@ -328,4 +366,5 @@ def run_provisional_echo_crosswalk(eng, study: dict) -> ProvisionalEchoCrosswalk
     )
     return prepare_provisional_echo_crosswalk(
         saved, staged, timing, small_cell=int(study.get("small_cell", 11)),
+        require_shared_accession=require_shared_accession,
     )
