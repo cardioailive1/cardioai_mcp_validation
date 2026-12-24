@@ -35,8 +35,10 @@ from .phase2_stage2_preflight import (
 _EPIC = "47918"
 _STUDY = "CA-AGENTS-VAL-PHASE2"
 _CANDIDATE = "PROVISIONAL_ADJUDICATION_CANDIDATE"
+_FALLBACK_CANDIDATE = "PROVISIONAL_EIMS_ACCESSION_MISSING_CANDIDATE"
 _REASON = (
     _CANDIDATE,
+    _FALLBACK_CANDIDATE,
     "NOT_CROSS_SOURCE_REVIEW",
     "COMPETING_OR_MULTIPLE_TTES",
     "SOURCE_PAIR_MISSING",
@@ -46,6 +48,8 @@ _REASON = (
     "TIMESTAMP_MISSING",
     "TIMESTAMP_NOT_MINUTE_TRUNCATION",
     "ACCESSION_MISSING_OR_DIFFERENT",
+    "ACCESSION_CONFLICT",
+    "EPIC_ACCESSION_MISSING",
     "ACCESSION_REUSED_WITHIN_COHORT",
 )
 
@@ -103,6 +107,27 @@ def _same_nonempty_accession(first, second) -> bool:
     return bool(a and b and a == b)
 
 
+def _accession_fallback_decision(eims_value, epic_value) -> str:
+    """An engineering screen, NOT verified exam identity.
+
+    Only a missing EIMS accession with a populated Epic accession is
+    eligible for fallback. Two populated but different accessions are
+    withheld; missing Epic never qualifies.
+    """
+    def normalized(value):
+        if pd.isna(value):
+            return None
+        value = str(value).strip().upper()
+        return value or None
+
+    eims, epic = normalized(eims_value), normalized(epic_value)
+    if epic is None:
+        return "EPIC_ACCESSION_MISSING"
+    if eims is None:
+        return _FALLBACK_CANDIDATE
+    return _CANDIDATE if eims == epic else "ACCESSION_CONFLICT"
+
+
 def _truncate_match(eims_value, epic_value) -> str:
     first = pd.to_datetime(eims_value, errors="coerce")
     second = pd.to_datetime(epic_value, errors="coerce")
@@ -137,6 +162,7 @@ def prepare_provisional_echo_crosswalk(
     timing: EimsTimingEncounterDiagnostics, *,
     small_cell: int = 11,
     require_shared_accession: bool = False,
+    allow_missing_eims_accession_fallback: bool = False,
 ) -> ProvisionalEchoCrosswalk:
     """Evaluate identity candidates and WHAT-IF LV completeness; never persist.
 
@@ -147,6 +173,8 @@ def prepare_provisional_echo_crosswalk(
     Potential new EIMS volume values are proposed only for missing baseline
     values on provisionally linked EIMS/Epic records.
     """
+    if allow_missing_eims_accession_fallback and not require_shared_accession:
+        raise ValueError("Accession fallback requires explicit accession mode")
     saved = _normalize(baseline)
     prepared = _normalize(staged)
     days = _normalize(timing.private_days)
@@ -239,10 +267,17 @@ def prepare_provisional_echo_crosswalk(
                 relationship = _truncate_match(row["eims_datetime"], row["other_datetime"])
                 if relationship != "MINUTE_TRUNCATION_MATCH":
                     decision = relationship
-                elif require_shared_accession and not _same_nonempty_accession(
-                    row["eims_accession"], row["other_accession"],
-                ):
-                    decision = "ACCESSION_MISSING_OR_DIFFERENT"
+                elif require_shared_accession:
+                    if allow_missing_eims_accession_fallback:
+                        decision = _accession_fallback_decision(
+                            row["eims_accession"], row["other_accession"],
+                        )
+                    else:
+                        decision = (
+                            _CANDIDATE if _same_nonempty_accession(
+                                row["eims_accession"], row["other_accession"],
+                            ) else "ACCESSION_MISSING_OR_DIFFERENT"
+                        )
                 else:
                     decision = _CANDIDATE
         statuses.append(decision)
@@ -250,9 +285,17 @@ def prepare_provisional_echo_crosswalk(
     if require_shared_accession:
         # Local cohort check only. Global source-system uniqueness still
         # requires Adam/Mayo. Ambiguous accessions cannot become candidates.
-        mask = frame.review_status.eq(_CANDIDATE)
+        mask = frame.review_status.isin(
+            (_CANDIDATE, _FALLBACK_CANDIDATE)
+        )
+        # In fallback mode EIMS may have no accession. Epic's populated
+        # accession is therefore the unique key for ALL accepted candidates.
+        key_col = (
+            "other_accession" if allow_missing_eims_accession_fallback
+            else "eims_accession"
+        )
         normalized = (
-            frame.loc[mask, "eims_accession"].astype("string")
+            frame.loc[mask, key_col].astype("string")
             .str.strip().str.upper()
         )
         repeated = normalized.duplicated(keep=False)
@@ -262,7 +305,7 @@ def prepare_provisional_echo_crosswalk(
             )
     if not frame.review_status.isin(_REASON).all():
         raise ValueError("Unexpected candidate-screen outcome")
-    selected = frame.review_status.eq(_CANDIDATE)
+    selected = frame.review_status.isin((_CANDIDATE, _FALLBACK_CANDIDATE))
     proposed = conservative.copy(deep=True)
     conservative_keyed = _normalize(conservative).set_index(_KEYS)
     stage_keyed = prepared.set_index(_KEYS)
@@ -348,6 +391,7 @@ def prepare_provisional_echo_crosswalk(
 
 def run_provisional_echo_crosswalk(
     eng, study: dict, *, require_shared_accession: bool = False,
+    allow_missing_eims_accession_fallback: bool = False,
 ) -> ProvisionalEchoCrosswalk:
     """Mayo read-only runner: single staged extraction, no cohort writes."""
     if study.get("study_id") != _STUDY:
@@ -367,4 +411,5 @@ def run_provisional_echo_crosswalk(
     return prepare_provisional_echo_crosswalk(
         saved, staged, timing, small_cell=int(study.get("small_cell", 11)),
         require_shared_accession=require_shared_accession,
+        allow_missing_eims_accession_fallback=allow_missing_eims_accession_fallback,
     )

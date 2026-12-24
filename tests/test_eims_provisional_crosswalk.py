@@ -342,3 +342,96 @@ def test_shared_accession_reused_across_candidate_patients_is_withheld():
     assert decisions.loc[2] == "ACCESSION_REUSED_WITHIN_COHORT"
     assert decisions.loc[10] == _CANDIDATE
     assert screened.private_candidate_pairs.person_id.tolist() == [10]
+
+
+
+def test_missing_eims_accession_fallback_requires_explicit_dual_opt_in():
+    base, staged, timing = _inputs()
+    with pytest.raises(ValueError, match="explicit accession mode"):
+        prepare_provisional_echo_crosswalk(
+            base, staged, timing,
+            allow_missing_eims_accession_fallback=True,
+        )
+
+
+def test_conditional_accession_fallback_accepts_only_missing_eims(monkeypatch):
+    from echo_wm_training.eims_provisional_crosswalk import _FALLBACK_CANDIDATE
+
+    base, staged, timing = _inputs()
+    p = timing.private_pairs
+    p["eims_accession"] = "ACC-" + p.person_id.astype(str)
+    p["other_accession"] = p.eims_accession.copy()
+    # One valid exact match, one missing EIMS with populated Epic accession.
+    p.loc[p.person_id.eq(2), "eims_accession"] = None
+    # Different identifiers, including when one is empty, are held.
+    p.loc[p.person_id.eq(10), "other_accession"] = "NOT-MATCH"
+    p.loc[p.person_id.eq(5), "eims_accession"] = None
+    p.loc[p.person_id.eq(7), "eims_accession"] = None
+
+    strict = prepare_provisional_echo_crosswalk(
+        base, staged, timing, small_cell=11,
+        require_shared_accession=True,
+    )
+    fallback = prepare_provisional_echo_crosswalk(
+        base, staged, timing, small_cell=11,
+        require_shared_accession=True,
+        allow_missing_eims_accession_fallback=True,
+    )
+    decisions = fallback.private_review.set_index("person_id").review_status
+    assert decisions.loc[1] == _CANDIDATE
+    assert decisions.loc[2] == _FALLBACK_CANDIDATE
+    assert decisions.loc[10] == "ACCESSION_CONFLICT"
+    # Screening remains stronger than the absence of an accession.
+    assert decisions.loc[5] == "NOT_EPIC_SOURCE"
+    assert decisions.loc[7] == "TIMESTAMP_MISSING"
+    assert fallback.private_candidate_pairs.person_id.tolist() == [1, 2]
+
+    vals = fallback.private_overlay.set_index("person_id")
+    assert vals.loc[2, "lv_end_diastolic_volume"] == 88.
+    assert vals.loc[2, "lv_end_systolic_volume"] == 41.
+    assert pd.isna(vals.loc[10, "lv_end_diastolic_volume"])
+    assert pd.isna(
+        strict.private_overlay.set_index("person_id").loc[
+            2, "lv_end_systolic_volume"
+        ]
+    )
+    assert set(fallback.private_review.review_status).isdisjoint(
+        {"matched_exam", "clinical_approved"}
+    )
+
+
+def test_conditional_fallback_excludes_missing_epic_and_both_missing():
+    base, staged, timing = _inputs()
+    p = timing.private_pairs
+    p["eims_accession"] = "ACC-" + p.person_id.astype(str)
+    p["other_accession"] = p.eims_accession.copy()
+    p.loc[p.person_id.eq(1), "other_accession"] = None
+    p.loc[p.person_id.eq(2), ["eims_accession", "other_accession"]] = None
+    selected = prepare_provisional_echo_crosswalk(
+        base, staged, timing, small_cell=11,
+        require_shared_accession=True,
+        allow_missing_eims_accession_fallback=True,
+    )
+    statuses = selected.private_review.set_index("person_id").review_status
+    assert statuses.loc[1] == "EPIC_ACCESSION_MISSING"
+    assert statuses.loc[2] == "EPIC_ACCESSION_MISSING"
+    assert selected.private_candidate_pairs.person_id.tolist() == [10]
+
+
+def test_conditional_fallback_reused_epic_accession_withheld():
+    base, staged, timing = _inputs()
+    p = timing.private_pairs
+    p["eims_accession"] = "ACC-" + p.person_id.astype(str)
+    p["other_accession"] = p.eims_accession.copy()
+    # Exact accession candidate + missing-EIMS candidate share Epic accession.
+    p.loc[p.person_id.eq(2), "eims_accession"] = None
+    p.loc[p.person_id.eq(2), "other_accession"] = "ACC-1"
+    selected = prepare_provisional_echo_crosswalk(
+        base, staged, timing, small_cell=11,
+        require_shared_accession=True,
+        allow_missing_eims_accession_fallback=True,
+    )
+    statuses = selected.private_review.set_index("person_id").review_status
+    assert statuses.loc[1] == "ACCESSION_REUSED_WITHIN_COHORT"
+    assert statuses.loc[2] == "ACCESSION_REUSED_WITHIN_COHORT"
+    assert selected.private_candidate_pairs.person_id.tolist() == [10]

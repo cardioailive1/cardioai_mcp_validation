@@ -154,6 +154,7 @@ def _make_preview(
 def preview_provisional_echo_cohort(
     eng, study: dict, *, expected_n: int = 1500,
     require_shared_accession: bool = False,
+    allow_missing_eims_accession_fallback: bool = False,
 ) -> ProvisionalEchoCohortPreview:
     """Read-only provisional cohort constructor, never creates BigQuery tables."""
     if study.get("study_id") != _STUDY:
@@ -161,6 +162,7 @@ def preview_provisional_echo_cohort(
     saved = eng.read_table("echo_analytic")
     crosswalk = run_provisional_echo_crosswalk(
         eng, study, require_shared_accession=require_shared_accession,
+        allow_missing_eims_accession_fallback=allow_missing_eims_accession_fallback,
     )
     return _make_preview(
         saved, crosswalk, expected_n=expected_n,

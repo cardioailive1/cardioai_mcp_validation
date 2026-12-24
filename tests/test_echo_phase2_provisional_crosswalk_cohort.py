@@ -258,3 +258,49 @@ def test_accession_gated_v2_is_staged_only_by_explicit_opt_in():
     assert engine.write_count == 1 and engine.overwrite_count == 0
     assert "echo_analytic" in engine.tables
     pd.testing.assert_frame_equal(base, engine.tables["echo_analytic"])
+
+
+
+def test_v3_read_only_preview_propagates_conditional_fallback(monkeypatch):
+    import echo_wm_training.phase2_provisional_crosswalk_cohort as module
+    from echo_wm_training.eims_provisional_crosswalk import _FALLBACK_CANDIDATE
+
+    base, staged, timing = _inputs()
+    p = timing.private_pairs
+    p["eims_accession"] = "ACC-" + p.person_id.astype(str)
+    p["other_accession"] = p.eims_accession.copy()
+    p.loc[p.person_id.eq(2), "eims_accession"] = None
+    p.loc[p.person_id.eq(10), "other_accession"] = "CONFLICTING"
+
+    def stub_runner(_eng, _study, *, require_shared_accession,
+                    allow_missing_eims_accession_fallback):
+        assert require_shared_accession
+        assert allow_missing_eims_accession_fallback
+        return prepare_provisional_echo_crosswalk(
+            base, staged, timing, small_cell=11,
+            require_shared_accession=require_shared_accession,
+            allow_missing_eims_accession_fallback=allow_missing_eims_accession_fallback,
+        )
+
+    monkeypatch.setattr(module, "run_provisional_echo_crosswalk", stub_runner)
+    eng = MemoryEngine(base)
+    preview = preview_provisional_echo_cohort(
+        eng, STUDY, expected_n=len(base),
+        require_shared_accession=True,
+        allow_missing_eims_accession_fallback=True,
+    )
+    assert preview.status == "PROVISIONAL_NOT_CLINICALLY_ADJUDICATED"
+    assert preview.source_review.set_index("person_id").loc[
+        2, "review_status"
+    ] == _FALLBACK_CANDIDATE
+    assert preview.version.set_index("person_id").loc[
+        2, "lv_end_systolic_volume"
+    ] == 41.
+    assert preview.source_review.set_index("person_id").loc[
+        10, "review_status"
+    ] == "ACCESSION_CONFLICT"
+    assert pd.isna(preview.version.set_index("person_id").loc[
+        10, "lv_end_diastolic_volume"
+    ])
+    assert eng.write_count == 0 and eng.overwrite_count == 0
+    assert set(eng.tables) == {"echo_analytic"}
