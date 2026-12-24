@@ -387,7 +387,11 @@ def test_conditional_accession_fallback_accepts_only_missing_eims(monkeypatch):
     assert fallback.private_candidate_pairs.person_id.tolist() == [1, 2]
 
     vals = fallback.private_overlay.set_index("person_id")
-    assert vals.loc[2, "lv_end_diastolic_volume"] == 88.
+    # The overlay holds new fills only. Existing LVEDV=88 remains in
+    # the saved baseline and must be restored by cohort expansion, not
+    # copied into the staging overlay.
+    assert pd.isna(vals.loc[2, "lv_end_diastolic_volume"])
+    assert base.set_index("person_id").loc[2, "lv_end_diastolic_volume"] == 88.
     assert vals.loc[2, "lv_end_systolic_volume"] == 41.
     assert pd.isna(vals.loc[10, "lv_end_diastolic_volume"])
     assert pd.isna(
