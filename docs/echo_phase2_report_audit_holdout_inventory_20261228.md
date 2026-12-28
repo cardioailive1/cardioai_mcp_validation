@@ -134,3 +134,89 @@ contract/validation tests may be prepared, but no real report sampling,
 automated clinical Tier 0 execution, reviewer assignment or clinical
 reference/model scoring can begin until Dr. Tamanna/Sampson authorize
 the specific report audit and its data-use conditions.
+
+
+## 2026-12-28 follow-up: two saved provenance snapshots and owner review
+
+The first work-dataset scan surfaced two additional \`person_id\` tables
+belonging to our Phase 2 provenance and accession hypothesis checks:
+
+- \`echo_phase2_accession_evidence_20261222_v1\`
+- \`echo_phase2_accession_fallback_evidence_20261224_v1\`
+
+Both were created by this repo's create-only evidence snapshot workflows.
+Neither is an additional model training, validation, or clinical-reference
+cohort. A separate exact-name role
+\`ECHO_SOURCE_EVIDENCE_INFORMATIONAL\` now permits them to be **explicitly**
+classified as source-review artifacts. Metadata checks require the specific
+expected patient-day, source-exam, accession, review-disposition and
+unverified clinical/score marker fields. Unknown names and incomplete
+schemas are rejected; no clinical approval or complete holdout certification
+is implied. Patient overlap with the report audit is informational for
+these evidence artifacts, but the original/V1/V2/V3 cohorts remain
+strictly protected.
+
+In the same Mayo IPython session, extend the previously supplied
+\`known_roles\` dictionary before running the metadata discovery:
+
+    known_roles.update({
+        "echo_phase2_accession_evidence_20261222_v1":
+            "ECHO_SOURCE_EVIDENCE_INFORMATIONAL",
+        "echo_phase2_accession_fallback_evidence_20261224_v1":
+            "ECHO_SOURCE_EVIDENCE_INFORMATIONAL",
+    })
+
+    inventory = discover_echo_audit_holdouts(
+        eng, study, additional_table_roles=known_roles,
+    )
+    print(safe_inventory_summary(inventory))
+    print(inventory.tables.loc[
+        inventory.tables.required_action.isin((
+            "CLASSIFY_WITH_DATA_OWNER",
+            "BLOCK_UNTIL_OWNER_CLASSIFICATION",
+            "REVIEW_PATIENT_LINEAGE_IF_APPLICABLE",
+        )),
+        ["table_name", "has_person_id", "has_alternate_patient_key",
+         "role", "required_action"],
+    ].to_string(index=False))
+
+The remaining schema-only discoveries are not automatically Echo holdouts.
+The current scan found, among others:
+
+- \`deidentification_testing\` with an alternate patient key: request
+  the provenance/QA owner and whether any identifier lineage is relevant.
+- \`nidhi_cohort_ecg_wave\` with an alternate patient key:
+  likely related to another model, but classify only with owner confirmation.
+- \`sample_patients\` (alternate patient key) and \`sample_patients_df\`:
+  require ownership and use-case confirmation before treating them as
+  out of scope.
+- \`hcman_icd_concepts\`, \`hcman_loinc\`,
+  \`hcman_loinc_map\`: likely vocabulary/lookup utilities; verify no
+  patient-identifiable split or population source is held in them.
+
+To include the two newly classified evidence snapshots in a follow-up
+**read-only** preflight, use the same \`known_roles\` mapping:
+
+    audit = run_echo_audit_preflight(
+        eng, study, additional_table_roles=known_roles,
+    )
+    print(audit.state)
+    print(audit.separation_flags.loc[
+        audit.separation_flags.role.eq(
+            "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"
+        ),
+        ["work_table", "role", "enforcement"],
+    ].to_string(index=False))
+
+The inventory state remains incomplete when alternate patient keys or
+unclassified schema-only tables require lineage review. It does not
+manufacture the old all-holdouts-verified flag as True.
+
+Tests:
+
+    python -m pytest -q \
+      tests/test_echo_audit_holdout_inventory.py \
+      tests/test_echo_wall_motion_audit_preflight.py
+
+No new cohort, review case, assignment, saved table, or clinical label is
+created in this stage. Clinical authorization remains pending.

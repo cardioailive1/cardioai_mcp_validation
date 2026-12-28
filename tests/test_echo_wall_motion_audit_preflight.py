@@ -1,6 +1,7 @@
 """Synthetic-only tests for the Echo source-report audit preflight."""
 import pandas as pd
 import pytest
+from types import SimpleNamespace
 
 from echo_wm_training import echo_wall_motion_audit_preflight as m
 
@@ -26,6 +27,11 @@ class _Result:
 class _Client:
     def __init__(self, owner):
         self.owner = owner
+
+    def get_table(self, full):
+        name = full.removeprefix("private.")
+        columns = self.owner.columns.get(name, ())
+        return SimpleNamespace(schema=[SimpleNamespace(name=c) for c in columns])
 
     def query(self, sql, location=None):
         self.owner.queries.append(sql)
@@ -56,6 +62,7 @@ class _Engine:
         }
         self.queries = []
         self.overlap = {}
+        self.columns = {}
         self.integrity_ok = True
         self.reads = 0
         self.writes = 0
@@ -344,3 +351,51 @@ def test_v2_v3_default_to_protected_and_overlap_blocks_before_loading_text(monke
                 },
                 (),
             )
+
+
+
+def test_known_v2_v3_evidence_tables_are_informational_not_holdouts(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_a, **_kw: _quota())
+    monkeypatch.setattr(m, "lvef_missing_quota_screen", lambda *_a, **_kw: True)
+    declared = m._KNOWN_ECHO_EVIDENCE
+    eng = _Engine(declared.keys())
+    eng.columns.update({
+        name: sorted(cols) for name, cols in declared.items()
+    })
+    for name in declared:
+        eng.overlap[name] = False  # Deliberate overlap with original cohort is OK.
+    result = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+        additional_table_roles={
+            name: "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"
+            for name in declared
+        },
+    )
+    assert result.state == "PREPARATION_ONLY_INFORMATIONAL_OVERLAPS_DOCUMENTED"
+    assert result.separation_flags.attrs["all_training_holdouts_verified"] is False
+    rows = result.separation_flags.set_index("work_table")
+    for name in declared:
+        r = rows.loc[name]
+        assert not r.no_patient_overlap
+        assert r.enforcement == "INFORMATIONAL_ONLY"
+        assert r.scope == "EXPLICIT_ECHO_SOURCE_EVIDENCE"
+    assert eng.writes == 0
+
+
+def test_v3_evidence_role_schema_failure_blocks_before_report_loading(monkeypatch):
+    monkeypatch.setattr(m, "screen_report_audit_quotas", lambda *_a, **_kw:
+                        (_ for _ in ()).throw(AssertionError("Do not read source reports")))
+    name = "echo_phase2_accession_fallback_evidence_20261224_v1"
+    eng = _Engine((name,))
+    eng.columns[name] = sorted(m._KNOWN_ECHO_EVIDENCE[name] - {"purpose"})
+    with pytest.raises(ValueError, match="schema does not match"):
+        m.run_echo_audit_preflight(
+            eng, {"study_id": "CA-AGENTS-VAL-PHASE2"},
+            additional_table_roles={name: "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"},
+        )
+    assert eng.reads == 0 and eng.writes == 0
+
+    with pytest.raises(ValueError, match="not verified"):
+        m._validate_table_roles(
+            {"arbitrary_echo_evidence": "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"}, ()
+        )

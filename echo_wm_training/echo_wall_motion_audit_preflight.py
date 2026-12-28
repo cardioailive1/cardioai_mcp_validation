@@ -37,13 +37,31 @@ _ENDPOINTS = ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "global_hypokinesis
 _ROLE_ECHO_PROTECTED = "ECHO_PROTECTED"
 _ROLE_CROSS_PROJECT = "CROSS_PROJECT_INFORMATIONAL"
 _ROLE_ECHO_DERIVED = "ECHO_DERIVED_INFORMATIONAL"
+_ROLE_ECHO_EVIDENCE = "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"
 _ROLE_UNKNOWN = "UNKNOWN_PURPOSE"
 # Scope-derived classification to a source table verified in this repo's
 # Echo LVEF builder and config. Do not permit general Echo holdout demotion.
 _KNOWN_ECHO_DERIVED = frozenset({"echo_lvef"})
+# Two CREATE-ONLY patient-day evidence snapshots produced by the
+# dedicated Phase 2 workflows. These are NOT training/holdout populations.
+# Require exact names and schema; do not generalize to arbitrary Echo tables.
+_KNOWN_ECHO_EVIDENCE: dict[str, frozenset[str]] = {
+    "echo_phase2_accession_evidence_20261222_v1": frozenset({
+        "person_id", "index_date", "review_status", "eims_fpk", "other_fpk",
+        "eims_accession", "other_accession", "model_scoring_permission",
+        "purpose", "clinical_adjudication", "source_examination_identity_status",
+        "cohort_approval_status",
+    }),
+    "echo_phase2_accession_fallback_evidence_20261224_v1": frozenset({
+        "person_id", "index_date", "review_status", "eims_fpk", "other_fpk",
+        "eims_accession", "other_accession", "model_scoring_permission",
+        "purpose", "clinical_adjudication", "hypothesis_version",
+        "cohort_approval_status",
+    }),
+}
 _ALLOWED_ROLES = {
     _ROLE_ECHO_PROTECTED, _ROLE_CROSS_PROJECT, _ROLE_ECHO_DERIVED,
-    _ROLE_UNKNOWN,
+    _ROLE_ECHO_EVIDENCE, _ROLE_UNKNOWN,
 }
 
 
@@ -153,8 +171,25 @@ def _validate_table_roles(additional_table_roles, reserved) -> dict[str, str]:
             raise ValueError("Unrecognized additional table role")
         if role == _ROLE_ECHO_DERIVED and name not in _KNOWN_ECHO_DERIVED:
             raise ValueError("Echo-derived classification is not verified for this table")
+        if role == _ROLE_ECHO_EVIDENCE and name not in _KNOWN_ECHO_EVIDENCE:
+            raise ValueError("Echo evidence classification is not verified for this table")
         roles[name] = role
     return roles
+
+
+def _verify_evidence_metadata(eng, table_name: str) -> None:
+    """Fail closed unless an explicitly named snapshot matches its code-derived schema.
+
+    This checks only BigQuery metadata, not the clinical truth of source rows.
+    """
+    required = _KNOWN_ECHO_EVIDENCE.get(table_name)
+    if required is None:
+        raise ValueError("Unrecognized Echo evidence table")
+    full = eng.work_name(table_name).replace(chr(96), "")
+    meta = eng.client.get_table(full)
+    columns = {c.name.lower() for c in meta.schema}
+    if not required.issubset(columns):
+        raise ValueError("Echo evidence table schema does not match known snapshot")
 
 
 def integrity_sql() -> str:
@@ -265,12 +300,15 @@ def run_echo_audit_preflight(
     for name, role in all_roles.items():
         if not eng.table_exists(eng.work_name(name)):
             raise ValueError(f"Declared work table does not exist: {name}")
+        if role == _ROLE_ECHO_EVIDENCE:
+            _verify_evidence_metadata(eng, name)
         result = _query_one(eng, overlap_sql(name))
         scope = (
             "KNOWN_PHASE2" if name in _KNOWN_RESERVED else
             "EXPLICIT_ADDITIONAL" if name in extras else
             "EXPLICIT_CROSS_PROJECT" if role == _ROLE_CROSS_PROJECT else
             "EXPLICIT_ECHO_DERIVED" if role == _ROLE_ECHO_DERIVED else
+            "EXPLICIT_ECHO_SOURCE_EVIDENCE" if role == _ROLE_ECHO_EVIDENCE else
             "EXPLICIT_UNKNOWN" if role == _ROLE_UNKNOWN else
             "EXPLICIT_ECHO_PROTECTED"
         )
@@ -283,6 +321,7 @@ def run_echo_audit_preflight(
                 "BLOCK_IF_OVERLAP" if role == _ROLE_ECHO_PROTECTED else
                 "INFORMATIONAL_ONLY" if role in (
                     _ROLE_CROSS_PROJECT, _ROLE_ECHO_DERIVED,
+                    _ROLE_ECHO_EVIDENCE,
                 ) else
                 "BLOCK_UNTIL_CLASSIFIED"
             ),
@@ -328,7 +367,8 @@ def run_echo_audit_preflight(
         status = "BLOCKED_SAMPLING_QUOTA"
     elif not extras and not roles:
         status = "PREPARATION_ONLY_ADDITIONAL_HOLDOUTS_UNVERIFIED"
-    elif separation.role.isin((_ROLE_CROSS_PROJECT, _ROLE_ECHO_DERIVED)).any():
+    elif separation.role.isin((_ROLE_CROSS_PROJECT, _ROLE_ECHO_DERIVED,
+                                   _ROLE_ECHO_EVIDENCE)).any():
         status = "PREPARATION_ONLY_INFORMATIONAL_OVERLAPS_DOCUMENTED"
     else:
         status = "PREPARATION_ONLY_NOT_AUTHORIZED"
