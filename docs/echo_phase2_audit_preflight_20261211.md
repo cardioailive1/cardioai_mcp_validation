@@ -55,8 +55,11 @@ Source of truth: `annotation/tasks.yaml` → `label_audit.echo`,
          "lvef_missing_25_feasible"]
     ].to_string(index=False))
 
-This checks the saved cohort and **known** original and provisional Phase 2
-tables for patient overlap. If `additional_holdout_inventory` is
+This checks the saved report pool and **known** original and **V1, V2,
+V3** provisional Phase 2 tables for patient overlap. The V2 and V3
+datasets are now automatically `ECHO_PROTECTED` and cannot be demoted
+as cross-project/informational, even though they remain unapproved
+engineering candidates. If `additional_holdout_inventory` is
 `NOT_DECLARED_NOT_VERIFIED`, no full training/holdout separation can be
 claimed. The five endpoint quota checks are re-run on the saved version.
 All counts and report text are held in the MCP environment, and only
@@ -110,8 +113,9 @@ own split and evaluation protections.
 - `UNKNOWN_PURPOSE`: blocks further report loading until purpose is
   documented; never inferred from a table name.
 
-Neither the original `echo_analytic` nor the provisional Phase 2 table
-can be demoted by this argument; both are permanently protected.
+Neither the original `echo_analytic` nor the `_v1`, `_v2` or `_v3`
+provisional Echo Phase 2 cohorts may be demoted by this argument. These
+four cohorts are always protected from independent report-audit overlap.
 The old `extra_reserved_tables` argument continues to mean
 `ECHO_PROTECTED`, and the same table cannot appear in both arguments.
 
@@ -202,3 +206,14 @@ No report-level clinical disposition or reviewer assignment was generated.
 
 No writes to the original/provisional/locked validation cohorts, no
 clinical reviewer sheets, and no model scoring are permitted by preflight.
+
+## 2026-12-28 — audit launch authorization packet
+
+Before generating any blinded reports, reader allocations or adjudication
+artifacts, use the decision packet at
+`docs/echo_phase2_report_label_adjudication_authorization_20261228.md`.
+It requests Dr. Tamanna's source eligibility and report-only scope decision,
+Sampson's prerequisite rule-sheet sign-offs and protocol acceptance, explicit
+holdout inventory and clinical launch authorization. The preflight now
+protects original/V1/V2/V3 by default. A passed quota or
+`PREPARATION_ONLY` state never substitutes for authorizing signatures.
