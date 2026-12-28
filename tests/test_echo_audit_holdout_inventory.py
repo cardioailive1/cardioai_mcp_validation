@@ -147,3 +147,54 @@ def test_metadata_schema_listing_permissions_and_identifiers_fail_closed():
     eng = _Engine({"BAD-NAME": ["person_id"]})
     with pytest.raises(ValueError, match="Unexpected work table name"):
         discover_echo_audit_holdouts(eng, STUDY)
+
+
+
+def test_known_v2_v3_evidence_snapshots_can_be_explicitly_classified():
+    expected = audit._KNOWN_ECHO_EVIDENCE
+    eng = _Engine({
+        name: sorted(fields) for name, fields in expected.items()
+    })
+    inventory = discover_echo_audit_holdouts(
+        eng, STUDY,
+        additional_table_roles={
+            name: "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"
+            for name in expected
+        },
+    )
+    t = inventory.tables.set_index("table_name")
+    for name in expected:
+        assert t.loc[name, "role"] == "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"
+        assert t.loc[name, "required_action"] == "DECLARED_PREFLIGHT_REQUIRED"
+    assert inventory.status == "WORK_DATASET_CLASSIFIED_EXTERNAL_ATTESTATION_PENDING"
+    assert safe_inventory_summary(inventory)["all_training_holdouts_verified"] is False
+
+
+def test_evidence_role_fails_closed_for_any_missing_schema_marker():
+    expected = audit._KNOWN_ECHO_EVIDENCE
+    name = next(iter(expected))
+    cols = sorted(expected[name] - {"purpose"})
+    eng = _Engine({name: cols})
+    with pytest.raises(ValueError, match="schema does not match"):
+        discover_echo_audit_holdouts(
+            eng, STUDY,
+            additional_table_roles={
+                name: "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"
+            },
+        )
+    with pytest.raises(ValueError, match="not verified"):
+        discover_echo_audit_holdouts(
+            _Engine({"arbitrary_evidence": cols}), STUDY,
+            additional_table_roles={
+                "arbitrary_evidence": "ECHO_SOURCE_EVIDENCE_INFORMATIONAL"
+            },
+        )
+
+
+def test_known_evidence_remains_unclassified_without_explicit_role():
+    expected = audit._KNOWN_ECHO_EVIDENCE
+    eng = _Engine({name: sorted(fields) for name, fields in expected.items()})
+    inventory = discover_echo_audit_holdouts(eng, STUDY)
+    assert inventory.status == "UNDECLARED_PERSON_ID_TABLES_REQUIRE_OWNER_REVIEW"
+    t = inventory.tables.set_index("table_name")
+    assert all(t.loc[name, "role"] == "UNDECLARED" for name in expected)
