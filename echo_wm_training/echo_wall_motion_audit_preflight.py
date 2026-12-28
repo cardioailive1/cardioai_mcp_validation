@@ -23,7 +23,15 @@ from .labels import parse_report
 from .wall_motion_audit_quota_screen import screen_report_audit_quotas
 
 _POOL = "echo_wm_report_pool_20261211_v1"
-_KNOWN_RESERVED = ("echo_analytic", "echo_analytic_phase2_eims_epic_provisional_v1")
+# Every existing Echo validation cohort is protected from report-audit
+# sampling overlap. Do not infer that versioned provisional cohorts are
+# approved references merely because they are present in Mayo.
+_KNOWN_RESERVED = (
+    "echo_analytic",
+    "echo_analytic_phase2_eims_epic_provisional_v1",
+    "echo_analytic_phase2_eims_epic_provisional_v2",
+    "echo_analytic_phase2_eims_epic_provisional_v3",
+)
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 _ENDPOINTS = ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "global_hypokinesis")
 _ROLE_ECHO_PROTECTED = "ECHO_PROTECTED"
