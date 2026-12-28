@@ -140,6 +140,10 @@ def discover_echo_audit_holdouts(
         state = "UNDECLARED_PERSON_ID_TABLES_REQUIRE_OWNER_REVIEW"
     elif (result.required_action == "BLOCK_UNTIL_OWNER_CLASSIFICATION").any():
         state = "UNKNOWN_DECLARED_TABLES_REQUIRE_OWNER_REVIEW"
+    elif result.has_alternate_patient_key.any():
+        state = "ALTERNATE_PATIENT_KEYS_REQUIRE_LINEAGE_REVIEW"
+    elif result.role.eq("UNCLASSIFIED_SCHEMA").any():
+        state = "SCHEMA_ONLY_TABLES_REQUIRE_LINEAGE_REVIEW"
     else:
         state = "WORK_DATASET_CLASSIFIED_EXTERNAL_ATTESTATION_PENDING"
     return EchoHoldoutInventory(tables=result, status=state)
