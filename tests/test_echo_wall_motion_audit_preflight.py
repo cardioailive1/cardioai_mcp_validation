@@ -132,7 +132,7 @@ def test_preflight_read_only_and_no_implicit_training_claim(monkeypatch):
     assert result.state == "BLOCKED_SAMPLING_QUOTA"
     assert eng.reads == 1
     assert eng.writes == 0
-    assert len(eng.queries) == 3
+    assert len(eng.queries) == 1 + len(m._KNOWN_RESERVED)
     assert not any("echo_report" in sql and "SELECT echo_report" in sql for sql in eng.queries)
 
 
@@ -309,3 +309,38 @@ def test_derived_role_cannot_demote_unverified_echo_table():
         m._validate_table_roles(
             {"echo_analytic": "ECHO_DERIVED_INFORMATIONAL"}, (),
         )
+
+
+def test_v2_v3_default_to_protected_and_overlap_blocks_before_loading_text(monkeypatch):
+    """Saving new engineering cohorts must not weaken label-audit isolation."""
+    monkeypatch.setattr(
+        m, "screen_report_audit_quotas",
+        lambda *_a, **_kw: (_ for _ in ()).throw(
+            AssertionError("Must not load source reports after Echo cohort overlap")
+        ),
+    )
+    eng = _Engine()
+    eng.overlap["echo_analytic_phase2_eims_epic_provisional_v3"] = False
+
+    preflight = m.run_echo_audit_preflight(
+        eng, {"study_id": "CA-AGENTS-VAL-PHASE2"}
+    )
+    assert preflight.state == "BLOCKED_INTEGRITY_OR_HOLDOUT_OVERLAP"
+    assert eng.reads == 0 and eng.writes == 0
+    protected = preflight.separation_flags.set_index("work_table")
+    for version in ("v1", "v2", "v3"):
+        row = protected.loc[
+            f"echo_analytic_phase2_eims_epic_provisional_{version}"
+        ]
+        assert row.role == "ECHO_PROTECTED"
+        assert row.enforcement == "BLOCK_IF_OVERLAP"
+
+    for version in ("v2", "v3"):
+        with pytest.raises(ValueError, match="cannot be reclassified"):
+            m._validate_table_roles(
+                {
+                    f"echo_analytic_phase2_eims_epic_provisional_{version}":
+                        "CROSS_PROJECT_INFORMATIONAL"
+                },
+                (),
+            )
