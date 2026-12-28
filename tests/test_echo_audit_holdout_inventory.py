@@ -198,3 +198,19 @@ def test_known_evidence_remains_unclassified_without_explicit_role():
     assert inventory.status == "UNDECLARED_PERSON_ID_TABLES_REQUIRE_OWNER_REVIEW"
     t = inventory.tables.set_index("table_name")
     assert all(t.loc[name, "role"] == "UNDECLARED" for name in expected)
+
+
+
+def test_alternate_patient_key_requires_lineage_review_not_clearance():
+    eng = _Engine({"sample_patients": ["patient_dk"]})
+    inventory = discover_echo_audit_holdouts(eng, STUDY)
+    assert inventory.status == "ALTERNATE_PATIENT_KEYS_REQUIRE_LINEAGE_REVIEW"
+    assert not inventory.all_training_holdouts_verified
+    assert safe_inventory_summary(inventory)["alternate_patient_key_tables_present"]
+
+
+def test_schema_only_table_requires_owner_lineage_review():
+    eng = _Engine({"sample_patients_df": ["id"]})
+    inventory = discover_echo_audit_holdouts(eng, STUDY)
+    assert inventory.status == "SCHEMA_ONLY_TABLES_REQUIRE_LINEAGE_REVIEW"
+    assert safe_inventory_summary(inventory)["schema_only_tables_need_lineage_review"]
