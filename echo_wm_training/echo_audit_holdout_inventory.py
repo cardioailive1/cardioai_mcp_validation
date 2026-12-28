@@ -13,9 +13,11 @@ import pandas as pd
 
 from .echo_wall_motion_audit_preflight import (
     _KNOWN_RESERVED,
+    _KNOWN_ECHO_EVIDENCE,
     _NAME,
     _POOL,
     _ROLE_ECHO_PROTECTED,
+    _ROLE_ECHO_EVIDENCE,
     _ROLE_UNKNOWN,
     _validate_extra,
     _validate_table_roles,
@@ -88,6 +90,13 @@ def discover_echo_audit_holdouts(
         meta = eng.client.get_table(item.reference)
         columns = {col.name.lower() for col in meta.schema}
         name = item.table_id
+        # Source evidence is intentionally not a training/holdout cohort.
+        # Require exact code-generated schema if explicitly marked as
+        # restricted Echo provenance; otherwise leave it unclassified.
+        if roles.get(name) == _ROLE_ECHO_EVIDENCE:
+            required = _KNOWN_ECHO_EVIDENCE[name]
+            if not required.issubset(columns):
+                raise ValueError("Echo evidence table schema does not match known snapshot")
         has_person = "person_id" in columns
         if name == _POOL:
             role, action = "SOURCE_POOL", "EXPLORATORY_NOT_REFERENCE"
