@@ -179,6 +179,23 @@ def sample(m: pd.DataFrame, modality: str, auditors: List[str], cfg: Optional[di
     key["auto_mode"] = auto
     key["auto_settled"] = False
     key["ds_verify"] = False
+    # An uncertain or contradictory Echo report cannot be silently settled
+    # solely because two text algorithms agree. Always require a human.
+    if modality == "echo":
+        from echo_wm_training.dataset import load_config as load_echo_config
+        from echo_wm_training.labels import parse_report
+        unmentioned = load_echo_config()["labels"]["unmentioned_normal"]
+        if type(unmentioned) is not bool:
+            raise ValueError("Echo audit requires an explicit parser mode")
+        key["mandatory_human_review"] = [
+            bool(p["wm_contradictory"] or p["wm_uncertain"])
+            for p in (
+                parse_report(t, unmentioned_normal=unmentioned)
+                for t in key["text"]
+            )
+        ]
+    else:
+        key["mandatory_human_review"] = False
     if True:                                            # tier 0: always
         from .auto_audit import AutoAuditor
         aa = AutoAuditor(modality, cfg)
@@ -190,6 +207,8 @@ def sample(m: pd.DataFrame, modality: str, auditors: List[str], cfg: Optional[di
             tol = cfg["pass"]["value_tolerance"]
 
             def agrees(r):
+                if bool(r.mandatory_human_review):
+                    return False
                 if any(w.split(":")[0] in ("hard", "missing", "flagged") for w in r.picked.split(";")):
                     return False
                 for col in labels:
@@ -229,8 +248,8 @@ def rule_text(modality: str) -> List[tuple]:
                               "it is absent (or the rule below says silence means absent); NM = the text does not "
                               "mention it at all; U = uncertain, hedged, contradictory or you can't tell. Never guess: "
                               "U goes to the cardiologist."),
-              ("Numbers", "Type the number exactly as stated (no %). Blank = no number stated. U = more than one "
-                          "different number, a range, or you can't tell which is final.")]
+              ("Numbers", "Use the modality-specific numeric rule (no %). Blank = not stated. U = conflicting "
+                          "or uncertain values. MRI numeric ranges are U; Echo LVEF ranges use their midpoint.")]
     if modality == "mri":
         return common + [
             ("infarct", "1 = LGE/scar in an ischaemic pattern (subendocardial or transmural, coronary territory) or "
