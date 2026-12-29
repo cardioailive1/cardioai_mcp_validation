@@ -206,3 +206,19 @@ def test_echo_uncertain_or_contradictory_labels_force_cardiologist_even_if_ds_is
         assert sub.reasons.str.contains(
             "echo source uncertainty/contradiction", regex=False
         ).all()
+
+
+
+def test_echo_uncertainty_flag_cannot_be_downgraded_to_auto_settled():
+    contract = prepare_synthetic_echo_audit_contract(_pool())
+    key = sample(contract.manifest, "echo", ["ds1", "ds2"], auto="triage")
+    row = key.loc[key.mandatory_human_review].iloc[[0]].copy()
+    row["auditor_1"] = ""
+    row["auditor_2"] = ""
+    row["auto_settled"] = True
+    with pytest.raises(ValueError, match="cannot be auto-settled"):
+        resolve(
+            row, {}, {},
+            ["wma_any", "terr_lad", "terr_rca", "terr_lcx",
+             "global_hypokinesis"], ["report_lvef"], 0.5,
+        )
