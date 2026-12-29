@@ -464,6 +464,11 @@ def resolve(key: pd.DataFrame, sheets: dict, cardio: dict, labels, values, tol: 
                 unfilled.append(f"{aid}:{col}")
             t = tol if is_val else None
             reasons = []
+            if not is_val and bool(k.get("mandatory_human_review", False)):
+                # Signed Echo rule 5d: hedges/contradictions must remain
+                # masked until an authorized cardiologist adjudicates.
+                # A DS's confident 0/1 cannot silently clear this gate.
+                reasons.append("echo source uncertainty/contradiction")
             if d1 == U or d2 == U:
                 reasons.append("uncertain")
             if e2 is not None and not same(d1, d2, t):
