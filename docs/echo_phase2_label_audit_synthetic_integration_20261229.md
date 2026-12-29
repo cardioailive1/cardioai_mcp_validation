@@ -79,3 +79,22 @@ No model training/scoring, accepted clinical reference, real sampling
 or reviewer assignment is enabled by these changes. Once tests pass,
 the next engineering step is a **proposed, approval-gated Mayo-only live
 adapter** plus reviewed authorization inputs, not cohort rebuilding.
+
+
+## 2026-12-29 scoring safeguard addendum
+
+A selected Echo report with parser-confirmed uncertainty or contradiction
+must go to **the cardiologist**, not merely to a blinded data scientist:
+\`annotation.label_audit.resolve\` now forces \`needs cardiologist\` for
+all five wall-motion/territory/global categorical labels, even if a
+data scientist enters a definite 0/1. It fails closed if a flagged case
+was erroneously auto-settled. The scoring CSV reader converts the
+\`mandatory_human_review\` marker back into a Boolean and rejects
+pre-change Echo audit keys that lack the marker.
+
+The synthetic tests explicitly exercise these safeguards and the
+Jupyter-compatible review-page generation. No GitHub Actions workflow
+or combined status was reported for the fork commit; the Mayo tests
+below are **not yet executed**. A successful synthetic review-page
+test is not clinical authorization or proof of actual patient data
+eligibility.
