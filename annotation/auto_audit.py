@@ -200,8 +200,22 @@ class AutoAuditor:
             if _SKIP.search(s) or not kw.search(s) or (ex is not None and ex.search(s)):
                 continue
             tail = s[kw.search(s).end():]
-            if re.match(r"[^0-9%]{0,30}\d{1,2}(?:\.\d)?\s*(?:-|–|to)\s*\d{1,2}(?:\.\d)?\s*%", tail):
-                ranged = True
+            interval = re.match(
+                r"[^0-9%]{0,30}(\d{1,2}(?:\.\d)?)\s*(?:-|–|to)\s*(\d{1,2}(?:\.\d)?)\s*%",
+                tail, re.I,
+            )
+            if interval:
+                if self.modality == "echo" and name == "report_lvef":
+                    a, b = float(interval.group(1)), float(interval.group(2))
+                    # Echo rule sheet requires the midpoint; MRI still
+                    # treats numeric ranges as uncertain. Reversed or
+                    # invalid ranges must never become accepted numbers.
+                    if lo <= a <= b <= hi:
+                        found.append((a + b) / 2)
+                    else:
+                        ranged = True
+                else:
+                    ranged = True
                 continue
             m = re.match(r"[^0-9%]{0,30}?(\d{1,2}(?:\.\d)?)\s*%", tail)
             if m and lo <= float(m.group(1)) <= hi:
