@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from annotation.auto_audit import AutoAuditor
-from annotation.label_audit import sample, rule_text, write_auditor_sheets, score
+from annotation.label_audit import sample, rule_text, write_auditor_sheets, score, resolve
 from echo_wm_training.echo_report_audit_contract import (
     prepare_synthetic_echo_audit_contract,
 )
@@ -173,3 +173,36 @@ def test_synthetic_echo_audit_end_to_end_generates_only_test_review_artifacts(tm
     assert outcome["results"].result.str.startswith("FAIL").any()
     # The synthetic audit has incomplete clinical sign-off, so no
     # pass/accepted-reference result is permitted.
+
+
+
+def test_echo_uncertain_or_contradictory_labels_force_cardiologist_even_if_ds_is_confident():
+    contract = prepare_synthetic_echo_audit_contract(_pool())
+    key = sample(contract.manifest, "echo", ["ds1", "ds2"], auto="triage")
+    cols = ("wma_any", "terr_lad", "terr_rca", "terr_lcx",
+            "global_hypokinesis", "report_lvef")
+    sheets = {}
+    for reader in ("ds1", "ds2"):
+        aids = key.loc[
+            key.auditor_1.eq(reader) | key.auditor_2.eq(reader),
+            "audit_id",
+        ].tolist()
+        sheets[reader] = pd.DataFrame(
+            {c: [55.0 if c == "report_lvef" else 0.0 for _ in aids]
+             for c in cols},
+            index=pd.Index(aids, name="audit_id"),
+        )
+    resolved = resolve(
+        key, sheets, {}, list(cols[:-1]), [cols[-1]], tol=0.5,
+    )
+    flagged = set(key.loc[key.mandatory_human_review, "audit_id"])
+    assert flagged
+    for aid in flagged:
+        sub = resolved.loc[
+            resolved.audit_id.eq(aid) & resolved.column.isin(cols[:-1])
+        ]
+        assert len(sub) == 5
+        assert sub.status.eq("needs cardiologist").all()
+        assert sub.reasons.str.contains(
+            "echo source uncertainty/contradiction", regex=False
+        ).all()
