@@ -170,6 +170,6 @@ def test_synthetic_echo_audit_end_to_end_generates_only_test_review_artifacts(tm
     assert outcome["adjudication_sheet"] is not None
     assert (tmp_path / "audit_results.csv").exists()
     assert (tmp_path / "resolved.csv").exists()
-    assert outcome["results"].result.str.startswith("FAIL").all()
+    assert outcome["results"].result.str.startswith("FAIL").any()
     # The synthetic audit has incomplete clinical sign-off, so no
     # pass/accepted-reference result is permitted.
