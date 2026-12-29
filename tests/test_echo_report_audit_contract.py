@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from annotation.auto_audit import AutoAuditor
-from annotation.label_audit import sample, rule_text
+from annotation.label_audit import sample, rule_text, write_auditor_sheets, score
 from echo_wm_training.echo_report_audit_contract import (
     prepare_synthetic_echo_audit_contract,
 )
@@ -25,7 +25,7 @@ def _pool(texts=None):
         "person_id": [f"SIM_PERSON_{i:02}" for i in range(len(texts))],
         "index_date": ["2026-11-01"] * len(texts),
         "echo_test_fpk": [f"SIM_FPK_{i:02}" for i in range(len(texts))],
-        "row_source_id": ["47918", "12315"] * ((len(texts)+1)//2),
+        "row_source_id": (["47918", "12315"] * ((len(texts)+1)//2))[:len(texts)],
         "echo_report": texts,
         "cohort_use": ["EXPLORATORY_REPORT_AUDIT_ONLY"] * len(texts),
         "clinical_reference_status": ["UNVERIFIED"] * len(texts),
@@ -121,3 +121,55 @@ def test_echo_triage_cannot_auto_settle_hedged_or_contradictory_synthetic_report
     assert assist.study_id.tolist() == key.study_id.tolist()
     assert (~assist.auto_settled).all()
     assert (assist.auditor_1 != "").all()
+
+
+
+def test_synthetic_echo_audit_end_to_end_generates_only_test_review_artifacts(tmp_path):
+    """Exercise existing tier0 -> blinded worksheets -> tier2 staging offline."""
+    openpyxl = pytest.importorskip("openpyxl")
+    source = _pool()
+    contract = prepare_synthetic_echo_audit_contract(source)
+    key = sample(contract.manifest, "echo", ["ds1", "ds2"], auto="assist")
+    write_auditor_sheets(key, tmp_path, "echo")
+
+    # Fake readers deliberately apply the synthetic source rule sheet.
+    # No real report, no actual clinician decision or approval.
+    key_by_id = key.set_index("audit_id")
+    cols = ("wma_any", "terr_lad", "terr_rca", "terr_lcx",
+            "global_hypokinesis", "report_lvef")
+    for reader in ("ds1", "ds2"):
+        sheet = tmp_path / f"sheet_{reader}.xlsx"
+        if not sheet.exists():
+            continue
+        wb = openpyxl.load_workbook(sheet)
+        ws = wb["audit"]
+        heads = {c.value: c.column for c in ws[1]}
+        for r in range(2, ws.max_row + 1):
+            aid = ws.cell(r, heads["audit_id"]).value
+            auto = parse_report(key_by_id.loc[aid, "text"])
+            for col in cols:
+                v = auto[col]
+                if col != "report_lvef":
+                    if auto["wm_contradictory"] or auto["wm_uncertain"]:
+                        v = "U"
+                    elif pd.isna(v):
+                        v = "NM"
+                elif pd.isna(v):
+                    v = None
+                ws.cell(r, heads[col]).value = v
+        wb.save(sheet)
+
+    outcome = score(str(tmp_path), "echo")
+    assert (tmp_path / "key.csv").exists()
+    assert (tmp_path / "auto_audit_summary.csv").exists()
+    assert (tmp_path / "adjudication_1.xlsx").exists()
+    assert (tmp_path / "adjudication_1.html").exists()
+    from annotation.notebook_review import load_page
+    page = load_page(str(tmp_path / "adjudication_1.html"))
+    assert page["rows"]
+    assert outcome["adjudication_sheet"] is not None
+    assert (tmp_path / "audit_results.csv").exists()
+    assert (tmp_path / "resolved.csv").exists()
+    assert outcome["results"].result.str.startswith("FAIL").all()
+    # The synthetic audit has incomplete clinical sign-off, so no
+    # pass/accepted-reference result is permitted.
