@@ -98,3 +98,43 @@ or combined status was reported for the fork commit; the Mayo tests
 below are **not yet executed**. A successful synthetic review-page
 test is not clinical authorization or proof of actual patient data
 eligibility.
+
+
+## 2026-12-29 follow-up — tests and second-reader denominator
+
+**User-reported Mayo test result:** The original synthetic-audit and
+preflight test batch completed with **39 passed, 1 skipped**. The skipped
+test name/reason is not yet established; run \`pytest -q -rs\` to inspect
+it. Do not interpret one skip as a failure or as a passed test.
+
+Additional **synthetic-only** check introduced after that test run:
+\`echo_wm_training/echo_audit_reader_allocation_check.py\`, with
+\`tests/test_echo_audit_reader_allocation_check.py\`. It validates:
+- The selected and human-read populations are distinct in \`--auto triage\`.
+- The existing sampler double-reads **20% of human-read reports**
+  (rounded), not automatically 20% of the whole selected audit sample.
+- \`--auto assist\` sends the whole sample to the human readers.
+- An uncertain/contradictory Echo report cannot be silently settled,
+  assigned no human reader, or evade the cardiologist gate.
+- Second readers cannot be the same reader as the first.
+- The Excel \`adjudication_1.xlsx\` route supports prediction-blinded
+  clinical reading. The existing HTML/Notebook **approve-reject** route
+  exposes suggested values, and is NOT strictly prediction-blinded.
+- No patient identifiers or reviewer assignments are persisted by the
+  synthetic allocation inspection.
+
+Next Mayo test run after syncing current fork:
+
+    python -m pytest -q -rs \
+      tests/test_echo_audit_reader_allocation_check.py \
+      tests/test_echo_report_audit_contract.py \
+      tests/test_label_audit.py \
+      tests/test_echo_wall_motion_audit_preflight.py \
+      tests/test_wall_motion_audit_quota_screen.py
+
+**No change** has been made to second-reader allocation policy: the
+required denominator and whether the clinical lead approves the
+value-revealing notebook interface remain clinical-review questions.
+The new inspector is engineering-only and fails closed for non-synthetic
+source identifiers. The clinical authorization and real audit launch
+gates remain closed.
