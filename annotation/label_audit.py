@@ -179,6 +179,23 @@ def sample(m: pd.DataFrame, modality: str, auditors: List[str], cfg: Optional[di
     key["auto_mode"] = auto
     key["auto_settled"] = False
     key["ds_verify"] = False
+    # An uncertain or contradictory Echo report cannot be silently settled
+    # solely because two text algorithms agree. Always require a human.
+    if modality == "echo":
+        from echo_wm_training.dataset import load_config as load_echo_config
+        from echo_wm_training.labels import parse_report
+        unmentioned = load_echo_config()["labels"]["unmentioned_normal"]
+        if type(unmentioned) is not bool:
+            raise ValueError("Echo audit requires an explicit parser mode")
+        key["mandatory_human_review"] = [
+            bool(p["wm_contradictory"] or p["wm_uncertain"])
+            for p in (
+                parse_report(t, unmentioned_normal=unmentioned)
+                for t in key["text"]
+            )
+        ]
+    else:
+        key["mandatory_human_review"] = False
     if True:                                            # tier 0: always
         from .auto_audit import AutoAuditor
         aa = AutoAuditor(modality, cfg)
@@ -190,6 +207,8 @@ def sample(m: pd.DataFrame, modality: str, auditors: List[str], cfg: Optional[di
             tol = cfg["pass"]["value_tolerance"]
 
             def agrees(r):
+                if bool(r.mandatory_human_review):
+                    return False
                 if any(w.split(":")[0] in ("hard", "missing", "flagged") for w in r.picked.split(";")):
                     return False
                 for col in labels:
@@ -229,8 +248,8 @@ def rule_text(modality: str) -> List[tuple]:
                               "it is absent (or the rule below says silence means absent); NM = the text does not "
                               "mention it at all; U = uncertain, hedged, contradictory or you can't tell. Never guess: "
                               "U goes to the cardiologist."),
-              ("Numbers", "Type the number exactly as stated (no %). Blank = no number stated. U = more than one "
-                          "different number, a range, or you can't tell which is final.")]
+              ("Numbers", "Use the modality-specific numeric rule (no %). Blank = not stated. U = conflicting "
+                          "or uncertain values. MRI numeric ranges are U; Echo LVEF ranges use their midpoint.")]
     if modality == "mri":
         return common + [
             ("infarct", "1 = LGE/scar in an ischaemic pattern (subendocardial or transmural, coronary territory) or "
@@ -431,6 +450,10 @@ def resolve(key: pd.DataFrame, sheets: dict, cardio: dict, labels, values, tol: 
                 auto = NM                               # label left unset by the code (masked in training)
             aa = k.get(f"aa_{col}")
             if e1 is None:                              # settled by the automatic auditor (triage), not read by a person
+                if bool(k.get("mandatory_human_review", False)):
+                    raise ValueError(
+                        "Uncertain/contradictory Echo report cannot be auto-settled"
+                    )
                 c = cr[col] if cr is not None else None
                 use_c = cr is not None and (c is not None or is_val)
                 rows.append({"audit_id": aid, "column": col, "kind": "value" if is_val else "label", "picked": k.picked,
@@ -445,6 +468,11 @@ def resolve(key: pd.DataFrame, sheets: dict, cardio: dict, labels, values, tol: 
                 unfilled.append(f"{aid}:{col}")
             t = tol if is_val else None
             reasons = []
+            if not is_val and bool(k.get("mandatory_human_review", False)):
+                # Signed Echo rule 5d: hedges/contradictions must remain
+                # masked until an authorized cardiologist adjudicates.
+                # A DS's confident 0/1 cannot silently clear this gate.
+                reasons.append("echo source uncertainty/contradiction")
             if d1 == U or d2 == U:
                 reasons.append("uncertain")
             if e2 is not None and not same(d1, d2, t):
@@ -684,7 +712,11 @@ def score(d: str, modality: str, cfg: Optional[dict] = None, log=print, decision
         key[f"auto_{c}"] = pd.to_numeric(key[f"auto_{c}"].replace("", np.nan))
         if f"aa_{c}" in key:
             key[f"aa_{c}"] = [(norm_value if c in values else norm_label)(v) for v in key[f"aa_{c}"]]
-    for b in ("spot_check", "auto_settled", "ds_verify"):
+    if modality == "echo" and "mandatory_human_review" not in key:
+        raise ValueError(
+            "Echo sample lacks signed-5d uncertainty escalation; redraw it before scoring"
+        )
+    for b in ("spot_check", "auto_settled", "ds_verify", "mandatory_human_review"):
         key[b] = key[b].astype(str).str.lower() == "true" if b in key else False
     key["cardiologist_round"] = key.cardiologist_round.astype(int)
     texts = pd.read_csv(dp / "texts.csv.gz", dtype=str, keep_default_na=False).set_index("audit_id")["text"]

@@ -68,7 +68,7 @@ Read the text only, never the images. For each label, enter one of the following
 | `NM` | The text does not mention it (only where the rule allows it) |
 | `U` | Uncertain, hedged, contradictory, or you can't tell. **Never guess**: `U` goes to the cardiologist |
 
-For numbers, type the value as stated, without the % sign. Leave the cell blank if no number is stated, and enter `U` for a range or for conflicting numbers. Use the `note` column for anything odd, such as a wrong patient or a truncated report.
+For numbers, type the value as stated, without the % sign. Leave the cell blank if no number is stated. Use `U` for conflicting or uncertain numbers. **MRI numeric ranges are `U`; Echo LVEF ranges use the midpoint**, as specified in the Echo rule sheet (§1.3). Use the `note` column for anything odd, such as a wrong patient or a truncated report.
 
 ### 1.3 Rule sheets
 
