@@ -450,6 +450,10 @@ def resolve(key: pd.DataFrame, sheets: dict, cardio: dict, labels, values, tol: 
                 auto = NM                               # label left unset by the code (masked in training)
             aa = k.get(f"aa_{col}")
             if e1 is None:                              # settled by the automatic auditor (triage), not read by a person
+                if bool(k.get("mandatory_human_review", False)):
+                    raise ValueError(
+                        "Uncertain/contradictory Echo report cannot be auto-settled"
+                    )
                 c = cr[col] if cr is not None else None
                 use_c = cr is not None and (c is not None or is_val)
                 rows.append({"audit_id": aid, "column": col, "kind": "value" if is_val else "label", "picked": k.picked,
@@ -708,7 +712,11 @@ def score(d: str, modality: str, cfg: Optional[dict] = None, log=print, decision
         key[f"auto_{c}"] = pd.to_numeric(key[f"auto_{c}"].replace("", np.nan))
         if f"aa_{c}" in key:
             key[f"aa_{c}"] = [(norm_value if c in values else norm_label)(v) for v in key[f"aa_{c}"]]
-    for b in ("spot_check", "auto_settled", "ds_verify"):
+    if modality == "echo" and "mandatory_human_review" not in key:
+        raise ValueError(
+            "Echo sample lacks signed-5d uncertainty escalation; redraw it before scoring"
+        )
+    for b in ("spot_check", "auto_settled", "ds_verify", "mandatory_human_review"):
         key[b] = key[b].astype(str).str.lower() == "true" if b in key else False
     key["cardiologist_round"] = key.cardiologist_round.astype(int)
     texts = pd.read_csv(dp / "texts.csv.gz", dtype=str, keep_default_na=False).set_index("audit_id")["text"]
