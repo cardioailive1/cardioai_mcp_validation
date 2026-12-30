@@ -120,6 +120,10 @@ def test_live_or_unverified_source_fails_closed():
 
 def test_wrong_type_of_impressions_is_rejected():
     pool = _pool()
+    # pandas StringDtype/Arrow string columns reject integer assignments
+    # before the adapter can validate them. Cast only this test fixture
+    # to object so the guard actually receives the deliberately bad 55.
+    pool["echo_impressions"] = pool["echo_impressions"].astype(object)
     pool.at[0, "echo_impressions"] = 55
     with pytest.raises(ValueError, match="text or missing"):
         prepare_synthetic_sectioned_echo_candidate(pool)

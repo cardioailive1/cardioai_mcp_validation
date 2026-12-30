@@ -94,3 +94,7 @@ No original/V1/V2/V3 cohort modifications, no images, no
 EIMS/EPIC physical exam match approval, no new persisted report pool,
 no clinical reviewer assignments, no adjudicated references, and no
 image-model training/scoring.
+
+## Maya regression test fixture compatibility note (2026-12-30)
+
+User-run Mayo suite: **49 passed, 1 failed, 1 skipped**. The skip is the optional MRI `nibabel` import. The failure is in `test_wrong_type_of_impressions_is_rejected`, which tried to assign the invalid integer `55` to a string/Arrow-typed fixture column. Pandas rejected the assignment **before** entering the application validation logic. The test fixture now casts only the impressions column to `object` before inserting the deliberately invalid value, so the candidate builder's own type check can be asserted. Production candidate code was not changed. **Rerun the suite in Mayo to verify; not yet independently executed.**
