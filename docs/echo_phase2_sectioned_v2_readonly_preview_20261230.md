@@ -105,3 +105,35 @@ screen**, not a proof of clinical selection or independence.
 There is **no create-only V2 write function** in this change. A
 separate, signed-authorized save path must be developed and reviewed
 if the clinical team approves the report-only source.
+
+## Mayo execution update — December 30, 2026
+
+The user executed `run_readonly_echo_sectioned_v2_preview` in Mayo and
+reported `PREVIEW_ONLY_NOT_AUTHORIZED_FOR_ADJUDICATION` with these
+engineering Boolean results:
+
+- `reconciled_all_saved_source_records=True`
+- `same_unique_patient_days=True`
+- `section_review_population_at_least_threshold=True`
+- `v2_missing_lvef_topup_feasible=True`
+- `all_v2_masked_positive_topups_feasible=True`
+- `all_v2_hard_topups_feasible=True`
+- For all five report-label endpoints (WMA any, LAD, RCA, LCX, global
+  hypokinesis), both original and V2 random/positive/hard top-up
+  feasibility screens were `True`, and V2 masked-negative support
+  was `True`.
+- `source_final_signature_verified=False`,
+  `physical_exam_identity_verified=False`,
+  `clinical_audit_authorized=False`: **intentional unverified gates.**
+
+The source pool was unchanged and no BigQuery tables were created.
+The user did not separately report the expanded synthetic pytest
+result for this latest preview in this message; do not equate a
+successful Mayo runtime execution with a complete new pytest pass.
+
+**Next:** Review
+`docs/echo_sectioned_report_pool_v2_clinical_decision_brief_20261230.md`
+with Sampson/Dr. Tamanna for report content, eligibility, final
+signature, discrepancy handling, reader blinding, second-reader
+denominator and holdout independence before permitting a persisted
+report-only V2 or any clinical reviewer assignments.
