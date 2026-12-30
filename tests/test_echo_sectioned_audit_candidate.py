@@ -168,3 +168,38 @@ def test_source_section_review_flag_requires_cardiologist_even_without_parser_he
     ]
     assert len(affected) == 5
     assert affected.status.eq("needs cardiologist").all()
+
+
+
+def test_section_lvef_disagreement_requires_cardiologist_even_if_ds_leaves_blank():
+    manifest = prepare_synthetic_sectioned_echo_candidate(_pool()).manifest
+    row = manifest.iloc[3]
+    assert row["source_section_lvef_disagreement"]
+    assert pd.isna(row["report_lvef"])
+    key = sample(manifest, "echo", ["ds1", "ds2"], auto="triage")
+    chosen = key.loc[key.study_id.eq(row["study_id"])].iloc[0]
+    assert bool(chosen["mandatory_human_review"])
+    assert bool(chosen["source_section_lvef_disagreement"])
+    assert not bool(chosen["auto_settled"])
+    cols = ["wma_any", "terr_lad", "terr_rca", "terr_lcx",
+            "global_hypokinesis", "report_lvef"]
+    sheets = {}
+    for name in ("ds1", "ds2"):
+        ids = key.loc[
+            key.auditor_1.eq(name) | key.auditor_2.eq(name),
+            "audit_id",
+        ].tolist()
+        sheets[name] = pd.DataFrame(
+            {
+                col: [None if col == "report_lvef" else 0.0
+                      for _ in ids] for col in cols
+            },
+            index=pd.Index(ids, name="audit_id"),
+        )
+    results = resolve(key, sheets, {}, cols[:-1], cols[-1:], tol=0.5)
+    ef = results.loc[
+        results.audit_id.eq(chosen["audit_id"]) &
+        results.column.eq("report_lvef")
+    ].iloc[0]
+    assert ef.status == "needs cardiologist"
+    assert "echo source LVEF section conflict" in ef.reasons
