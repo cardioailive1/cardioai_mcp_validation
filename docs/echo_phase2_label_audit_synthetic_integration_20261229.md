@@ -1,6 +1,6 @@
 # Echo Phase 2 — synthetic label-audit integration checkpoint
 **Date:** 2026-12-29
-**Status:** CODE COMMITTED, MAYO TESTS NOT YET RUN, CLINICAL AUDIT NOT AUTHORIZED
+**Status:** SYNTHETIC MAYO TESTS REPORTED PASSING (46 PASS, 1 OPTIONAL MRI SKIP), CLINICAL AUDIT NOT AUTHORIZED
 
 ## Completed in the validation fork
 
@@ -138,3 +138,24 @@ value-revealing notebook interface remain clinical-review questions.
 The new inspector is engineering-only and fails closed for non-synthetic
 source identifiers. The clinical authorization and real audit launch
 gates remain closed.
+
+
+## 2026-12-29 latest Mayo test execution
+
+User ran the expanded report-label audit and reader-allocation regression batch
+in Mayo and reported **46 passed, 1 skipped**. The skipped test is
+\`tests/test_label_audit.py::test_outline_qc_and_grading\`, whose optional
+MRI image/outline dependencies include \`nibabel\` (pytest.importorskip at
+line 182), plus \`torch\` and \`pydicom\`. This test is **not**
+Echo report-text adjudication or the blinded review workflow.
+
+No new \`nibabel\` installation is necessary to complete Echo
+report-label QA. Only install optional MRI dependencies when running
+the MRI outline evaluation and when supported in the Mayo environment.
+
+**Engineering outcome:** Synthetic Echo source-pool manifest mapping,
+independent auditor, score staging, reviewer allocation and mandatory
+clinical escalation tests passed in the user-run batch. This is not
+permission to use actual Mayo reports: final-report eligibility, approved
+patient split inventory, clinician approval and notebook blinding choices
+remain separate sign-off gates.
