@@ -17,7 +17,7 @@ _STUDY = "CA-AGENTS-VAL-PHASE2"
 _POOL = "echo_wm_report_pool_20261211_v1"
 _HEADS = ("wma_any", "terr_lad", "terr_rca", "terr_lcx", "global_hypokinesis")
 _SOURCE_IDS = frozenset({"47918", "12315"})
-_DATASET = re.compile(r"[A-Za-z0-9_-]+\\.[A-Za-z0-9_]+\\Z")
+_DATASET = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_]+\Z")
 _FLAGS = (
     "impressions_present",
     "impressions_with_wm_interpretation",
@@ -102,7 +102,8 @@ def compare_echo_sections(note: str, impressions: str | None, *,
     }
     flags["review_required"] = bool(
         head_changed or value_disagreement or head_disagreement
-        or newly_uncertain
+        or newly_uncertain or flags["any_lvef_fill"]
+        or combined["wm_contradictory"] or combined["wm_uncertain"]
     )
     return flags
 
