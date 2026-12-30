@@ -130,3 +130,37 @@ def test_adjudication_mandatory_marker_has_no_label_reference_authority():
     assert not manifest.get("clinical_reference_status", pd.Series(dtype=str)).eq("VERIFIED").any()
     assert not manifest.get("dicom_match_status", pd.Series(dtype=str)).eq("VERIFIED").any()
     assert "clinical_authorization" not in manifest.columns
+
+
+
+def test_source_section_review_flag_requires_cardiologist_even_without_parser_hedge():
+    """A complementary new wall-motion finding must not auto-approve."""
+    manifest = prepare_synthetic_sectioned_echo_candidate(_pool()).manifest
+    key = sample(manifest, "echo", ["ds1", "ds2"], auto="triage")
+    source_id = manifest.loc[0, "study_id"]
+    selected = key.loc[key.study_id.eq(source_id)].iloc[0]
+    assert selected["mandatory_human_review"]
+    assert not selected["auto_settled"]
+    # The sectioned parser can be fully definite, yet this report still
+    # needs cardiologist review because impressions add a new territory.
+    labels = ["wma_any", "terr_lad", "terr_rca", "terr_lcx",
+              "global_hypokinesis"]
+    values = ["report_lvef"]
+    sheets = {}
+    for name in ("ds1", "ds2"):
+        ids = key.loc[
+            key.auditor_1.eq(name) | key.auditor_2.eq(name),
+            "audit_id",
+        ].tolist()
+        sheets[name] = pd.DataFrame(
+            {k: [55.0 if k == "report_lvef" else 0.0
+                 for _ in ids] for k in labels + values},
+            index=pd.Index(ids, name="audit_id"),
+        )
+    out = resolve(key, sheets, {}, labels, values, tol=0.5)
+    affected = out.loc[
+        out.audit_id.eq(selected["audit_id"]) &
+        out.column.isin(labels)
+    ]
+    assert len(affected) == 5
+    assert affected.status.eq("needs cardiologist").all()
