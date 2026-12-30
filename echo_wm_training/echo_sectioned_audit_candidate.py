@@ -17,12 +17,11 @@ import pandas as pd
 
 from .dataset import load_config
 from .echo_report_audit_contract import prepare_synthetic_echo_audit_contract
-from .echo_report_impressions_impact import compare_echo_sections
-from .labels import parse_report
-
-_HEADS = ("wma_any", "terr_lad", "terr_rca", "terr_lcx",
-          "global_hypokinesis")
-_LABELS = (*_HEADS, "report_lvef")
+from .echo_sectioned_report_rules import (
+    LABELS as _LABELS,
+    propose_sectioned_report,
+    sectioned_text,
+)
 
 
 @dataclass(repr=False)
@@ -35,10 +34,7 @@ class SyntheticSectionedEchoCandidate:
 
 def _combined_text(note: str, impressions: str | None) -> str:
     """Explicit boundaries for reviewers, not a final clinical report."""
-    imp = (impressions or "").strip()
-    if not imp:
-        return "[ECHO_NOTE]\n" + note
-    return "[ECHO_NOTE]\n" + note + "\n\n[ECHO_IMPRESSIONS]\n" + imp
+    return sectioned_text(note, impressions)
 
 
 def prepare_synthetic_sectioned_echo_candidate(
@@ -61,44 +57,25 @@ def prepare_synthetic_sectioned_echo_candidate(
 
     manifest = base.manifest.copy()
     manifest["source_section_review_required"] = False
+    manifest["source_section_lvef_disagreement"] = False
     for i, row in enumerate(ordered.itertuples(index=False)):
         note, imp = row.echo_report, row.echo_impressions
         if not (imp is None or pd.isna(imp) or isinstance(imp, str)):
             raise ValueError("Impressions should be text or missing")
         if imp is None or pd.isna(imp):
             imp = None
-        evidence = compare_echo_sections(
+        proposal = propose_sectioned_report(
             note, imp, unmentioned_normal=mode
         )
-        text = _combined_text(note, imp)
-        parsed = parse_report(text, unmentioned_normal=mode)
-        note_labels = parse_report(note, unmentioned_normal=mode)
-        imp_labels = parse_report(imp, unmentioned_normal=mode)
-
-        manifest.at[i, "report_text"] = text
-        manifest.at[i, "source_section_review_required"] = bool(evidence["review_required"])
+        manifest.at[i, "report_text"] = proposal.report_text
+        manifest.at[i, "source_section_review_required"] = bool(
+            proposal.source_section_review_required
+        )
+        manifest.at[i, "source_section_lvef_disagreement"] = bool(
+            proposal.screen_flags["different_lvef_across_sections"]
+        )
         for k in _LABELS:
-            manifest.at[i, k] = parsed[k]
-
-        # Cross-section disagreement is NOT a trustworthy clinical value.
-        # An unchanged 1/1 is not a conflict; a 0/1 or 1/0 must be masked.
-        for k in _HEADS:
-            a, b = note_labels[k], imp_labels[k]
-            if not pd.isna(a) and not pd.isna(b) and a != b:
-                manifest.at[i, k] = np.nan
-
-        # Global contradiction or uncertainty can implicate more than one
-        # segment; the report-only screen cannot select a true territory.
-        if parsed["wm_uncertain"] or parsed["wm_contradictory"]:
-            for k in _HEADS:
-                manifest.at[i, k] = np.nan
-            manifest.at[i, "source_section_review_required"] = True
-
-        # The one-section-first EF parser can appear definite even when
-        # two valid sections contain inconsistent numeric values.
-        if evidence["different_lvef_across_sections"]:
-            manifest.at[i, "report_lvef"] = np.nan
-            manifest.at[i, "source_section_review_required"] = True
+            manifest.at[i, k] = proposal.proposed_labels[k]
 
     if not manifest["source_section_review_required"].map(
         lambda v: isinstance(v, (bool, np.bool_))

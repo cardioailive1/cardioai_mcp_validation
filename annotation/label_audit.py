@@ -197,6 +197,13 @@ def sample(m: pd.DataFrame, modality: str, auditors: List[str], cfg: Optional[di
             key["source_section_review_required"] = marker.to_numpy(dtype=bool)
         else:
             key["source_section_review_required"] = False
+        if "source_section_lvef_disagreement" in m.columns:
+            marker = m.loc[key[idc], "source_section_lvef_disagreement"]
+            if not marker.map(lambda v: isinstance(v, (bool, np.bool_))).all():
+                raise ValueError("Echo source LVEF conflict flags must be Boolean")
+            key["source_section_lvef_disagreement"] = marker.to_numpy(dtype=bool)
+        else:
+            key["source_section_lvef_disagreement"] = False
         key["mandatory_human_review"] = [
             bool(p["wm_contradictory"] or p["wm_uncertain"] or flagged)
             for p, flagged in zip(
@@ -481,6 +488,10 @@ def resolve(key: pd.DataFrame, sheets: dict, cardio: dict, labels, values, tol: 
                 unfilled.append(f"{aid}:{col}")
             t = tol if is_val else None
             reasons = []
+            if is_val and col == "report_lvef" and bool(
+                k.get("source_section_lvef_disagreement", False)
+            ):
+                reasons.append("echo source LVEF section conflict")
             if not is_val and bool(k.get("mandatory_human_review", False)):
                 # Signed Echo rule 5d: hedges/contradictions must remain
                 # masked until an authorized cardiologist adjudicates.
@@ -729,7 +740,10 @@ def score(d: str, modality: str, cfg: Optional[dict] = None, log=print, decision
         raise ValueError(
             "Echo sample lacks signed-5d uncertainty escalation; redraw it before scoring"
         )
-    for b in ("spot_check", "auto_settled", "ds_verify", "mandatory_human_review"):
+    for b in (
+        "spot_check", "auto_settled", "ds_verify", "mandatory_human_review",
+        "source_section_review_required", "source_section_lvef_disagreement",
+    ):
         key[b] = key[b].astype(str).str.lower() == "true" if b in key else False
     key["cardiologist_round"] = key.cardiologist_round.astype(int)
     texts = pd.read_csv(dp / "texts.csv.gz", dtype=str, keep_default_na=False).set_index("audit_id")["text"]
