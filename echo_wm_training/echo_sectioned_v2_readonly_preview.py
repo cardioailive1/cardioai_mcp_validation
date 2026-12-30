@@ -181,8 +181,8 @@ def _evaluate_rows(rows: pd.DataFrame, *, expected_n: int, small: int,
             "all_v2_hard_topups_feasible": all(
                 item["v2_hard_topup_possible"] for item in q.values()
             ),
-            "source_reports_clinically_signed": False,
-            "approved_physical_exam_identity": False,
+            "source_final_signature_verified": False,
+            "physical_exam_identity_verified": False,
             "clinical_audit_authorized": False,
         },
         quota_flags=q,
