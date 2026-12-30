@@ -57,6 +57,7 @@ def prepare_synthetic_sectioned_echo_candidate(
 
     manifest = base.manifest.copy()
     manifest["source_section_review_required"] = False
+    manifest["source_section_lvef_disagreement"] = False
     for i, row in enumerate(ordered.itertuples(index=False)):
         note, imp = row.echo_report, row.echo_impressions
         if not (imp is None or pd.isna(imp) or isinstance(imp, str)):
@@ -69,6 +70,9 @@ def prepare_synthetic_sectioned_echo_candidate(
         manifest.at[i, "report_text"] = proposal.report_text
         manifest.at[i, "source_section_review_required"] = bool(
             proposal.source_section_review_required
+        )
+        manifest.at[i, "source_section_lvef_disagreement"] = bool(
+            proposal.screen_flags["different_lvef_across_sections"]
         )
         for k in _LABELS:
             manifest.at[i, k] = proposal.proposed_labels[k]
