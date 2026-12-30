@@ -187,11 +187,24 @@ def sample(m: pd.DataFrame, modality: str, auditors: List[str], cfg: Optional[di
         unmentioned = load_echo_config()["labels"]["unmentioned_normal"]
         if type(unmentioned) is not bool:
             raise ValueError("Echo audit requires an explicit parser mode")
+        # The section-aware manifest can mark discordant or newly
+        # informative impressions. Even if a concatenated parser appears
+        # definite, the section evidence must not be auto-settled.
+        if "source_section_review_required" in m.columns:
+            marker = m.loc[key[idc], "source_section_review_required"]
+            if not marker.map(lambda v: isinstance(v, (bool, np.bool_))).all():
+                raise ValueError("Echo source section review flags must be Boolean")
+            key["source_section_review_required"] = marker.to_numpy(dtype=bool)
+        else:
+            key["source_section_review_required"] = False
         key["mandatory_human_review"] = [
-            bool(p["wm_contradictory"] or p["wm_uncertain"])
-            for p in (
-                parse_report(t, unmentioned_normal=unmentioned)
-                for t in key["text"]
+            bool(p["wm_contradictory"] or p["wm_uncertain"] or flagged)
+            for p, flagged in zip(
+                (
+                    parse_report(t, unmentioned_normal=unmentioned)
+                    for t in key["text"]
+                ),
+                key["source_section_review_required"],
             )
         ]
     else:
