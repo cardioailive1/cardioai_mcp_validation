@@ -67,6 +67,34 @@ def test_section_rules_identical_for_synthetic_candidate_and_readonly_v2():
             assert (pd.isna(v) and pd.isna(expected)) or v == expected
 
 
+@pytest.mark.parametrize("missing", [None, float("nan"), pd.NA])
+def test_missing_impressions_are_consistent_with_absent_section(missing):
+    mode = load_config()["labels"]["unmentioned_normal"]
+    note = "No wall motion statement. LVEF 45%."
+    baseline = propose_sectioned_report(
+        note, None, unmentioned_normal=mode,
+    )
+    actual = propose_sectioned_report(
+        note, missing, unmentioned_normal=mode,
+    )
+    assert actual.report_text == baseline.report_text
+    assert actual.screen_flags == baseline.screen_flags
+    assert actual.source_section_review_required == baseline.source_section_review_required
+    assert "[ECHO_IMPRESSIONS]" not in actual.report_text
+    for label in LABELS:
+        a = actual.proposed_labels[label]
+        b = baseline.proposed_labels[label]
+        assert (pd.isna(a) and pd.isna(b)) or a == b
+
+
+@pytest.mark.parametrize("bad", [55, 55.0, ["LVEF 55%."], {"text": "LVEF 55%."}])
+def test_nontext_impressions_are_still_rejected(bad):
+    with pytest.raises(ValueError, match="ECHO_IMPRESSIONS must be text or absent"):
+        propose_sectioned_report(
+            "LVEF 45%.", bad, unmentioned_normal=True,
+        )
+
+
 def test_v2_returns_only_thresholded_flags_and_quota_booleans():
     c, model = _configs()
     out = _evaluate_rows(
