@@ -29,12 +29,25 @@ class SectionedProposal:
     source_section_review_required: bool = False
 
 
+def _optional_impressions(impressions: object) -> str | None:
+    """Normalize missing scalar values from pandas/BigQuery to None.
+
+    Do not coerce nonmissing integers or other objects to strings: these
+    must still fail source validation instead of becoming report text.
+    """
+    if impressions is None:
+        return None
+    if isinstance(impressions, str):
+        return impressions
+    if pd.api.types.is_scalar(impressions) and bool(pd.isna(impressions)):
+        return None
+    raise ValueError("ECHO_IMPRESSIONS must be text or absent")
+
+
 def sectioned_text(note: str, impressions: str | None) -> str:
     if not isinstance(note, str) or not note.strip():
         raise ValueError("Saved ECHO_NOTE must be nonblank")
-    if impressions is not None and not isinstance(impressions, str):
-        raise ValueError("ECHO_IMPRESSIONS must be text or absent")
-    imp = (impressions or "").strip()
+    imp = (_optional_impressions(impressions) or "").strip()
     return "[ECHO_NOTE]\n" + note + (
         "\n\n[ECHO_IMPRESSIONS]\n" + imp if imp else ""
     )
@@ -52,12 +65,15 @@ def propose_sectioned_report(
     """
     if type(unmentioned_normal) is not bool:
         raise ValueError("Explicit frozen Echo parser mode required")
-    text = sectioned_text(note, impressions)
+    # Pandas can represent an absent ECHO_IMPRESSIONS as float NaN or
+    # pd.NA; use one normalized value in text, impact flags and parser.
+    normalized_impressions = _optional_impressions(impressions)
+    text = sectioned_text(note, normalized_impressions)
     flags = compare_echo_sections(
-        note, impressions, unmentioned_normal=unmentioned_normal,
+        note, normalized_impressions, unmentioned_normal=unmentioned_normal,
     )
     n = parse_report(note, unmentioned_normal=unmentioned_normal)
-    i = parse_report(impressions, unmentioned_normal=unmentioned_normal)
+    i = parse_report(normalized_impressions, unmentioned_normal=unmentioned_normal)
     c = parse_report(text, unmentioned_normal=unmentioned_normal)
     proposed = {label: c[label] for label in LABELS}
 
