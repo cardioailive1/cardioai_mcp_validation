@@ -137,3 +137,9 @@ with Sampson/Dr. Tamanna for report content, eligibility, final
 signature, discrepancy handling, reader blinding, second-reader
 denominator and holdout independence before permitting a persisted
 report-only V2 or any clinical reviewer assignments.
+
+## Final Mayo synthetic regression verification — December 30, 2026
+
+The user ran the expanded Echo report-only V2 synthetic regression batch after the pandas missing-impressions normalization fix. **Result: 71 passed, 1 skipped, 0 failed.** The one skip is the optional MRI outline test requiring `nibabel`, unrelated to Echo report-only adjudication.
+
+This closes the **synthetic engineering regression verification** for the section-aware V2 preview and its audit integration. The separate Mayo source-data preview had already reconciled all 5,000 saved report records and returned feasible quota screening across all five wall-motion endpoints with masking enforced. **This is not a clinical source or audit authorization**: final-signature eligibility, external holdout certification, review protocol/reader blinding, Sampson/Dr. Tamanna sign-off and physical exam/DICOM matching remain unresolved. No persisted report V2, clinical reviewer assignments, accepted labels or model scoring are authorized.
